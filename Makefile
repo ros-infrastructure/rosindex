@@ -27,6 +27,12 @@ DEVEL_CONFIG_FILES ?= $(config_file),$(index_file),$(devel_config_file)
 ROSDISTRO_CACHE_CONFIG := _artifacts/rosdistro_cache_config.yaml
 DEVEL_ROSDISTRO_CACHE_CONFIG := _artifacts/rosdistro_cache_config_devel.yaml
 ROSDISTRO_CACHE_SCRIPT := _scripts/rosdistro_cache.py
+ROSDISTRO_MIN_UPDATE_DELTA ?=
+ROSDISTRO_MIN_UPDATE_DELTA_ARG = $(if $(ROSDISTRO_MIN_UPDATE_DELTA),--min-update-delta=$(ROSDISTRO_MIN_UPDATE_DELTA))
+ROSDISTRO_JOBS ?=
+ROSDISTRO_JOBS_ARG = $(if $(ROSDISTRO_JOBS),--jobs=$(ROSDISTRO_JOBS))
+ROSDISTRO_PROFILE_DIR ?=
+ROSDISTRO_PROFILE_DIR_ARG = $(if $(ROSDISTRO_PROFILE_DIR),--profile-dir=$(ROSDISTRO_PROFILE_DIR))
 PIP_FILE := _artifacts/pip_packages.json
 PIP_SCRIPT := _scripts/pip_packages.py
 PIP_MAX_AGE_HOURS ?= 20
@@ -45,15 +51,15 @@ $(ROSDISTRO_ENV):
 	$(ROSDISTRO_ENV)/bin/python -m pip install "rosdistro[profile] @ git+https://github.com/ros-infrastructure/rosdistro.git@extended_cache_refactor"
 
 update-rosdistro: $(ROSDISTRO_ENV)
-	$(ROSDISTRO_ENV)/bin/python -m pip install --upgrade --force-reinstall --no-deps "rosdistro[profile] @ git+https://github.com/ros-infrastructure/rosdistro.git@extended_cache_refactor"
+	$(ROSDISTRO_ENV)/bin/python -m pip install --upgrade --force-reinstall "rosdistro[profile] @ git+https://github.com/ros-infrastructure/rosdistro.git@extended_cache_refactor"
 
 rosdistro-cache: $(ROSDISTRO_ENV)
 	@echo "Get rosdistro cache files"
-	$(ROSDISTRO_ENV)/bin/python $(ROSDISTRO_CACHE_SCRIPT) --config=$(CONFIG_FILES) --cache-dir=$(cache_dir) --cache-config-out=$(ROSDISTRO_CACHE_CONFIG) --profile
+	$(ROSDISTRO_ENV)/bin/python $(ROSDISTRO_CACHE_SCRIPT) --config=$(CONFIG_FILES) --cache-dir=$(cache_dir) --cache-config-out=$(ROSDISTRO_CACHE_CONFIG) --profile $(ROSDISTRO_MIN_UPDATE_DELTA_ARG) $(ROSDISTRO_JOBS_ARG) $(ROSDISTRO_PROFILE_DIR_ARG)
 
 rosdistro-cache-devel: $(ROSDISTRO_ENV)
 	@echo "Get rosdistro cache files (devel config)"
-	$(ROSDISTRO_ENV)/bin/python $(ROSDISTRO_CACHE_SCRIPT) --config=$(DEVEL_CONFIG_FILES) --cache-dir=$(devel_cache_dir) --cache-config-out=$(DEVEL_ROSDISTRO_CACHE_CONFIG) --profile
+	$(ROSDISTRO_ENV)/bin/python $(ROSDISTRO_CACHE_SCRIPT) --config=$(DEVEL_CONFIG_FILES) --cache-dir=$(devel_cache_dir) --cache-config-out=$(DEVEL_ROSDISTRO_CACHE_CONFIG) --profile $(ROSDISTRO_MIN_UPDATE_DELTA_ARG) $(ROSDISTRO_JOBS_ARG) $(ROSDISTRO_PROFILE_DIR_ARG)
 
 $(PIP_FILE):
 	@echo "Get pip descriptions file"

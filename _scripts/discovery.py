@@ -4,12 +4,15 @@
 
 import argparse
 from collections import defaultdict
-import gzip
 import json
 import os
 import sys
 
-from rosdistro import DistributionCache, get_extended_cached_distribution
+from rosdistro import (
+    DistributionCache,
+    get_extended_cached_distribution,
+    load_cache_data,
+)
 import yaml
 
 DISCOVERY_RESULTS = '_artifacts/discovery.json'
@@ -57,19 +60,15 @@ def _format_commit_date(raw_date):
 
 def _load_distribution_cache(cache_dir, distro):
     candidates = (
-        os.path.join(cache_dir, f'{distro}-extended-cache.yaml'),
-        os.path.join(cache_dir, f'{distro}-extended-cache.yaml.gz'),
+        os.path.join(cache_dir, f'{distro}-extended-cache.json'),
+        os.path.join(cache_dir, f'{distro}-extended-cache.json.zst'),
         os.path.join(cache_dir, f'{distro}-cache.yaml'),
         os.path.join(cache_dir, f'{distro}-cache.yaml.gz'),
     )
     for path in candidates:
         if os.path.exists(path):
-            if path.endswith('.gz'):
-                with gzip.open(path, 'rb') as f:
-                    data = yaml.safe_load(f.read().decode('utf-8'))
-            else:
-                with open(path, 'r', encoding='utf-8') as f:
-                    data = yaml.safe_load(f)
+            with open(path, 'rb') as f:
+                data = load_cache_data(f.read(), filename=path)
             return DistributionCache(distro, data), path
     return None, None
 

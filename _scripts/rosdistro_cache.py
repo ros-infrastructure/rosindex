@@ -97,12 +97,32 @@ def _missing_caches(cache_dir, distros):
     missing = []
     for distro in distros:
         candidates = (
-            os.path.join(cache_dir, f'{distro}-extended-cache.yaml'),
-            os.path.join(cache_dir, f'{distro}-extended-cache.yaml.gz'),
+            os.path.join(cache_dir, f'{distro}-extended-cache.json'),
+            os.path.join(cache_dir, f'{distro}-extended-cache.json.zst'),
         )
         if not any(os.path.exists(p) for p in candidates):
             missing.append(distro)
     return missing
+
+
+def _non_negative_int(value):
+    try:
+        parsed = int(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
+    if parsed < 0:
+        raise argparse.ArgumentTypeError(f'must be >= 0 (got {parsed})')
+    return parsed
+
+
+def _positive_int(value):
+    try:
+        parsed = int(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
+    if parsed < 1:
+        raise argparse.ArgumentTypeError(f'must be >= 1 (got {parsed})')
+    return parsed
 
 
 def parse_args(argv=None):
@@ -171,6 +191,44 @@ def parse_args(argv=None):
         default=False,
         help='Pass --profile to rosdistro_build_cache',
     )
+    parser.add_argument(
+        '--profile-dir',
+        default=None,
+        metavar='DIR',
+        help='Pass --profile-dir DIR to rosdistro_build_cache',
+    )
+    parser.add_argument(
+        '--profile-folded',
+        default=None,
+        metavar='PATH',
+        help='Pass --profile-folded PATH to rosdistro_build_cache',
+    )
+    parser.add_argument(
+        '--profile-json',
+        default=None,
+        metavar='PATH',
+        help='Pass --profile-json PATH to rosdistro_build_cache',
+    )
+    parser.add_argument(
+        '-j', '--jobs',
+        type=_positive_int,
+        default=None,
+        metavar='N',
+        help='Pass --jobs N to rosdistro_build_cache',
+    )
+    parser.add_argument(
+        '--strict',
+        action='store_true',
+        default=False,
+        help='Pass --strict to rosdistro_build_cache',
+    )
+    parser.add_argument(
+        '--min-update-delta',
+        type=_non_negative_int,
+        default=None,
+        metavar='SECONDS',
+        help='Pass --min-update-delta SECONDS to rosdistro_build_cache',
+    )
     return parser.parse_args(argv)
 
 
@@ -226,6 +284,18 @@ def main(argv=None):
         cli_args.append('--ignore-local')
     if args.profile:
         cli_args.append('--profile')
+    if args.profile_dir:
+        cli_args.extend(['--profile-dir', os.path.abspath(args.profile_dir)])
+    if args.profile_folded:
+        cli_args.extend(['--profile-folded', os.path.abspath(args.profile_folded)])
+    if args.profile_json:
+        cli_args.extend(['--profile-json', os.path.abspath(args.profile_json)])
+    if args.jobs is not None:
+        cli_args.extend(['--jobs', str(args.jobs)])
+    if args.strict:
+        cli_args.append('--strict')
+    if args.min_update_delta is not None:
+        cli_args.extend(['--min-update-delta', str(args.min_update_delta)])
     cli_args.append(index_url)
     cli_args.extend(target_distros)
 
