@@ -454,7 +454,10 @@ class Indexer < Jekyll::Generator
       'last_commit_time' => cached['last_commit_time'],
       'readme' => readme,
       'readme_rendered' => readme_rendered,
-      'contributing_rendered' => contributing_rendered
+      'contributing_rendered' => contributing_rendered,
+      'stars' => cached['stars'],
+      'description' => cached['description'],
+      'tags' => cached['tags'] || []
     }
 
     packages = {}
