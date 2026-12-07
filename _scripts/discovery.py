@@ -113,35 +113,53 @@ def _looks_like_rst(content):
     )
 
 
+def _get_truncation(mapping, key):
+    if not isinstance(mapping, dict) or not key:
+        return None
+    trunc_map = mapping.get('_truncation')
+    if not isinstance(trunc_map, dict):
+        return None
+    entry = trunc_map.get(str(key))
+    if not isinstance(entry, dict) or 'kept_lines' not in entry or 'total_lines' not in entry:
+        return None
+    return {
+        'kept_lines': int(entry['kept_lines']),
+        'total_lines': int(entry['total_lines']),
+    }
+
+
 def _extract_doc_from_mapping(mapping, candidates, fallback_key=None):
     if not isinstance(mapping, dict):
-        return None, None
+        return None, None, None
     for filename in candidates:
         content = mapping.get(filename)
         if _is_valid_doc(content):
-            return content, filename
+            return content, filename, _get_truncation(mapping, filename)
     if fallback_key:
         val = mapping.get(fallback_key)
+        trunc = _get_truncation(mapping, fallback_key)
         if isinstance(val, dict):
             content = val.get('content')
             filename = val.get('filename') or candidates[0]
             if _is_valid_doc(content):
-                return content, filename
+                return content, filename, trunc
         elif _is_valid_doc(val):
             filename = candidates[1] if len(candidates) > 1 and _looks_like_rst(val) else candidates[0]
-            return val, filename
-    return None, None
+            return val, filename, trunc
+    return None, None, None
 
 
 def _extract_doc_from_repo_metadata(repo_cache, meta_key, candidates, root_pkg_data=None):
     if repo_cache is None:
-        return None, None
+        return None, None, None
+    get_meta_trunc = getattr(repo_cache, 'get_metadata_truncation', None)
     val = repo_cache.get_metadata(meta_key)
     if isinstance(val, dict):
         content = val.get('content')
         filename = val.get('filename') or repo_cache.get_metadata(f'{meta_key}_filename') or candidates[0]
         if _is_valid_doc(content):
-            return content, filename
+            trunc = get_meta_trunc(meta_key) if callable(get_meta_trunc) else None
+            return content, filename, trunc
     elif _is_valid_doc(val):
         filename = repo_cache.get_metadata(f'{meta_key}_filename')
         if not filename:
@@ -154,12 +172,14 @@ def _extract_doc_from_repo_metadata(repo_cache, meta_key, candidates, root_pkg_d
                 filename = candidates[1] if len(candidates) > 1 else candidates[0]
             else:
                 filename = candidates[0]
-        return val, filename
+        trunc = get_meta_trunc(meta_key) if callable(get_meta_trunc) else None
+        return val, filename, trunc
     for filename in candidates:
         content = repo_cache.get_metadata(filename)
         if _is_valid_doc(content):
-            return content, filename
-    return None, None
+            trunc = get_meta_trunc(filename) if callable(get_meta_trunc) else None
+            return content, filename, trunc
+    return None, None, None
 
 
 def _extract_package_entry(pkg_name, pkg_data, rel_res=None, release_version=None):
@@ -176,19 +196,19 @@ def _extract_package_entry(pkg_name, pkg_data, rel_res=None, release_version=Non
     if package_path is None:
         package_path = ''
 
-    readme, readme_filename = _extract_doc_from_mapping(
+    readme, readme_filename, readme_truncation = _extract_doc_from_mapping(
         pkg_data, README_CANDIDATES, fallback_key='readme'
     )
     if readme is None:
-        readme, readme_filename = _extract_doc_from_mapping(
+        readme, readme_filename, readme_truncation = _extract_doc_from_mapping(
             rel_res, README_CANDIDATES, fallback_key='readme'
         )
 
-    changelog, changelog_filename = _extract_doc_from_mapping(
+    changelog, changelog_filename, changelog_truncation = _extract_doc_from_mapping(
         pkg_data, CHANGELOG_CANDIDATES, fallback_key='changelog'
     )
     if changelog is None:
-        changelog, changelog_filename = _extract_doc_from_mapping(
+        changelog, changelog_filename, changelog_truncation = _extract_doc_from_mapping(
             rel_res, CHANGELOG_CANDIDATES, fallback_key='changelog'
         )
 
@@ -216,8 +236,10 @@ def _extract_package_entry(pkg_name, pkg_data, rel_res=None, release_version=Non
         'package.xml': package_xml,
         'readme': readme,
         'readme_filename': readme_filename,
+        'readme_truncation': readme_truncation,
         'changelog': changelog,
         'changelog_filename': changelog_filename,
+        'changelog_truncation': changelog_truncation,
         'launch_files': launch_files,
         'msg_files': msg_files,
         'srv_files': srv_files,
@@ -268,11 +290,11 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
             if entry is not None:
                 packages[pkg_name] = entry
 
-    repo_readme, repo_readme_filename = _extract_doc_from_repo_metadata(
+    repo_readme, repo_readme_filename, repo_readme_truncation = _extract_doc_from_repo_metadata(
         repo_cache, 'readme', README_CANDIDATES, root_pkg_data=root_pkg_data
     )
     if repo_readme is None and root_pkg_data is not None:
-        repo_readme, repo_readme_filename = _extract_doc_from_mapping(
+        repo_readme, repo_readme_filename, repo_readme_truncation = _extract_doc_from_mapping(
             root_pkg_data, README_CANDIDATES, fallback_key='readme'
         )
     if repo_readme is None and len(packages) == 1:
@@ -280,18 +302,20 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
         if sole_pkg.get('package_path', '') in ('', '.') and sole_pkg.get('readme'):
             repo_readme = sole_pkg['readme']
             repo_readme_filename = sole_pkg.get('readme_filename') or 'README.md'
+            repo_readme_truncation = sole_pkg.get('readme_truncation')
 
     if repo_readme is not None:
         for pkg_entry in packages.values():
             if pkg_entry.get('package_path', '') in ('', '.') and not pkg_entry.get('readme'):
                 pkg_entry['readme'] = repo_readme
                 pkg_entry['readme_filename'] = repo_readme_filename or 'README.md'
+                pkg_entry['readme_truncation'] = repo_readme_truncation
 
-    repo_contributing, repo_contributing_filename = _extract_doc_from_repo_metadata(
+    repo_contributing, repo_contributing_filename, repo_contributing_truncation = _extract_doc_from_repo_metadata(
         repo_cache, 'contributing', CONTRIBUTING_CANDIDATES, root_pkg_data=root_pkg_data
     )
     if repo_contributing is None and root_pkg_data is not None:
-        repo_contributing, repo_contributing_filename = _extract_doc_from_mapping(
+        repo_contributing, repo_contributing_filename, repo_contributing_truncation = _extract_doc_from_mapping(
             root_pkg_data, CONTRIBUTING_CANDIDATES, fallback_key='contributing'
         )
 
@@ -322,8 +346,10 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
         'last_commit_time': last_commit_time,
         'readme': repo_readme,
         'readme_filename': repo_readme_filename,
+        'readme_truncation': repo_readme_truncation,
         'contributing': repo_contributing,
         'contributing_filename': repo_contributing_filename,
+        'contributing_truncation': repo_contributing_truncation,
         'stars': stars,
         'description': description,
         'tags': tags,
@@ -489,8 +515,10 @@ def discover_repos(
                     'last_commit_time': extracted['last_commit_time'],
                     'readme': extracted['readme'],
                     'readme_filename': extracted['readme_filename'],
+                    'readme_truncation': extracted['readme_truncation'],
                     'contributing': extracted['contributing'],
                     'contributing_filename': extracted['contributing_filename'],
+                    'contributing_truncation': extracted['contributing_truncation'],
                     'stars': extracted['stars'],
                     'description': extracted['description'],
                     'tags': extracted['tags'],

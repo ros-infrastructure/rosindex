@@ -335,8 +335,11 @@ class Indexer < Jekyll::Generator
         end
       end
 
+      primary_readme_filename = (pkg_cache['readme_filename'] || 'README.md').to_s
       cached_readme_entries.each do |readme_relpath, readme_content|
-        tmp_readme_rendered, tmp_readme = render_cached_doc(site, readme_content, readme_relpath, raw_uri, browse_uri)
+        trunc = (readme_relpath == primary_readme_filename) ? pkg_cache['readme_truncation'] : nil
+        tmp_readme_rendered, tmp_readme = render_cached_doc(
+          site, readme_content, readme_relpath, raw_uri, browse_uri, truncation: trunc)
         readme = {
           'browse_uri' => File.join(browse_uri, readme_relpath),
           'readme' => tmp_readme,
@@ -352,7 +355,8 @@ class Indexer < Jekyll::Generator
       # Render cached changelog for this package
       changelog_filename = (pkg_cache['changelog_filename'] || 'CHANGELOG.rst').to_s
       changelog_rendered, changelog = render_cached_doc(
-        site, pkg_cache['changelog'], changelog_filename, raw_uri, browse_uri)
+        site, pkg_cache['changelog'], changelog_filename, raw_uri, browse_uri,
+        truncation: pkg_cache['changelog_truncation'])
 
       # Extract cached launch, msg, srv, and plugin assets
       launch_errors = []
@@ -427,9 +431,11 @@ class Indexer < Jekyll::Generator
     browse_uri = get_browse_uri(repo.uri, repo.type, snapshot.version)
 
     readme_rendered, readme = render_cached_doc(
-      site, cached['readme'], cached['readme_filename'] || 'README.md', raw_uri, browse_uri)
+      site, cached['readme'], cached['readme_filename'] || 'README.md', raw_uri, browse_uri,
+      truncation: cached['readme_truncation'])
     contributing_rendered, _ = render_cached_doc(
-      site, cached['contributing'], cached['contributing_filename'] || 'CONTRIBUTING.md', raw_uri, browse_uri)
+      site, cached['contributing'], cached['contributing_filename'] || 'CONTRIBUTING.md', raw_uri, browse_uri,
+      truncation: cached['contributing_truncation'])
 
     # initialize this snapshot data
     data = snapshot.data = {
@@ -710,8 +716,10 @@ class Indexer < Jekyll::Generator
           'last_commit_time' => repo_item['last_commit_time'],
           'readme' => repo_item['readme'],
           'readme_filename' => repo_item['readme_filename'] || 'README.md',
+          'readme_truncation' => repo_item['readme_truncation'],
           'contributing' => repo_item['contributing'],
           'contributing_filename' => repo_item['contributing_filename'] || 'CONTRIBUTING.md',
+          'contributing_truncation' => repo_item['contributing_truncation'],
           'stars' => repo_item['stars'],
           'description' => repo_item['description'],
           'tags' => repo_item['tags'] || [],

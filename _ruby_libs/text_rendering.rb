@@ -64,13 +64,16 @@ def render_md(site, readme)
 end
 
 
-def render_cached_doc(site, content, file_name, raw_uri, browse_uri)
+def render_cached_doc(site, content, file_name, raw_uri, browse_uri, truncation: nil)
   if content.nil? || content.to_s.empty?
     return nil, nil
   end
 
   file_name = (file_name || 'README.md').to_s
   raw_text = content.to_s.dup.force_encoding(Encoding::UTF_8)
+  max_lines = site.config['max_embedded_content_lines'] ? site.config['max_embedded_content_lines'].to_i : 0
+  is_plain_text = false
+  locally_truncated = false
 
   case File.extname(file_name).downcase
   when '.md', '.markdown'
@@ -78,19 +81,48 @@ def render_cached_doc(site, content, file_name, raw_uri, browse_uri)
   when '.rst'
     file_md = rst_to_md(raw_text)
   else
-    file_md = "```\n" + raw_text + "\n```"
+    is_plain_text = true
+    raw_lines = raw_text.lines
+    if max_lines > 0 && raw_lines.size > max_lines
+      file_md = "```\n" + raw_lines.take(max_lines).join.chomp + "\n```"
+      locally_truncated = true
+    else
+      file_md = "```\n" + raw_text.chomp + "\n```"
+    end
   end
 
-  max_lines = 0
-  if site.config['max_embedded_content_lines']
-    max_lines = site.config['max_embedded_content_lines']
+  unless is_plain_text
+    lines = file_md.lines
+    if max_lines > 0 && lines.size > max_lines
+      file_md = lines.take(max_lines).join
+      locally_truncated = true
+    end
   end
-  lines = file_md.lines
-  if max_lines > 0 && lines.size > max_lines
-    file_md = lines.take(max_lines).join
-    file_md += "\nFile truncated at #{max_lines} lines [see the full file](#{browse_uri + '/' + file_name})"
+
+  kept_lines = nil
+  total_lines = nil
+  if truncation.is_a?(Hash) && !truncation['kept_lines'].nil? && !truncation['total_lines'].nil?
+    k = truncation['kept_lines'].to_i
+    t = truncation['total_lines'].to_i
+    if t > k
+      kept_lines = k
+      total_lines = t
+    end
+  end
+
+  full_file_url = browse_uri.to_s.chomp('/') + '/' + file_name.sub(/\A\/+/, '')
+
+  if locally_truncated
+    file_md += "\n" unless file_md.end_with?("\n")
+    if total_lines && total_lines > max_lines
+      file_md += "\nFile truncated at #{max_lines} of #{total_lines} lines ([see the full file](#{full_file_url}))"
+    else
+      file_md += "\nFile truncated at #{max_lines} lines [see the full file](#{full_file_url})"
+    end
+  elsif total_lines
+    file_md += "\n\nFile truncated at #{kept_lines} of #{total_lines} lines ([see the full file](#{full_file_url}))"
   elsif file_md =~ /\ATruncated content at \d+ of \d+ lines\z/ || file_md =~ /\nTruncated content at \d+ of \d+ lines\z/
-    file_md += " ([see the full file](#{browse_uri + '/' + file_name}))"
+    file_md += " ([see the full file](#{full_file_url}))"
   end
 
   file_html = render_md(site, file_md)
