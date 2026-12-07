@@ -22,7 +22,6 @@ require_relative '../_ruby_libs/text_rendering'
 require_relative '../_ruby_libs/pages'
 require_relative '../_ruby_libs/asset_parsers'
 require_relative '../_ruby_libs/lunr'
-require_relative '../_ruby_libs/dependency_descriptions'
 
 $debug = false
 DEFAULT_LANGUAGE_PREFIX = 'en'
@@ -87,27 +86,54 @@ def get_browse_uri(uri_s, type, branch)
   return uri_s
 end
 
-def resolve_dep(ps, ms, os, ver, data)
-  # resolve rosdep
-  # ps: platforms
-  # ms: package managers
-  # os: desired os
-  # ver: desired os version
-  # data: yaml data
+def resolve_cached_rosdep_packages(resolved, platform_key, version_key = nil)
+  return [] unless resolved.is_a?(Hash)
 
-  if data.is_a?(Array) then return data end
-  if data.is_a?(Hash)
-    if data.key?(os) then return resolve_dep(ps, ms, os, ver, data[os]) end
-    if data.key?(ver) then return resolve_dep(ps, ms, os, ver, data[ver]) end
-    if data.key?('*') then return resolve_dep(ps, ms, os, ver, data['*']) end
-    if data.key?('source') and data['source'].key?('uri') then return data['source']['uri'] end
-    if data.key?('packages') then return data['packages'] end
-    ms.each do |manager_name, manager_oss|
-      if ((manager_oss.include?(os) or manager_oss.size == 0) and data.key?(manager_name)) then return resolve_dep(ps, ms, os, ver, data[manager_name]) end
+  insts = nil
+  matched_exact = false
+
+  os_rules = resolved[platform_key]
+  wild_rules = resolved['*']
+
+  if version_key
+    if os_rules.is_a?(Hash) && os_rules.key?(version_key)
+      insts = os_rules[version_key]
+      matched_exact = true
+    elsif os_rules.is_a?(Hash) && os_rules.key?('*')
+      insts = os_rules['*']
+    elsif wild_rules.is_a?(Hash) && wild_rules.key?(version_key)
+      insts = wild_rules[version_key]
+      matched_exact = true
+    elsif wild_rules.is_a?(Hash) && wild_rules.key?('*')
+      insts = wild_rules['*']
+    end
+  else
+    if os_rules.is_a?(Hash) && os_rules.key?('*')
+      insts = os_rules['*']
+    elsif wild_rules.is_a?(Hash) && wild_rules.key?('*')
+      insts = wild_rules['*']
     end
   end
 
-  return []
+  return [] unless insts.is_a?(Hash)
+
+  results = []
+  insts.each do |installer_name, spec|
+    next unless spec.is_a?(Hash)
+    if installer_name == 'source' && spec['uri']
+      uri = spec['uri'].to_s
+      results << [uri, (uri =~ /\Ahttps?:\/\// ? uri : nil)]
+    elsif spec['packages'].is_a?(Hash)
+      spec['packages'].each do |pkg_name, meta|
+        meta_url = (meta.is_a?(Hash) && meta['url'].is_a?(String) && !meta['url'].empty?) ? meta['url'] : nil
+        codename_link = get_package_link(platform_key, pkg_name, version_key)
+        is_wildcard_apt = !matched_exact && (platform_key == 'debian' || platform_key == 'ubuntu') && installer_name == 'apt'
+        link = is_wildcard_apt ? (codename_link || meta_url) : (meta_url || codename_link)
+        results << [pkg_name.to_s, link]
+      end
+    end
+  end
+  results
 end
 
 def get_package_link(platform_key, pkg_name, version_key)
@@ -521,48 +547,6 @@ class Indexer < Jekyll::Generator
     end
   end
 
-  def load_rosdeps(rosdistro_path, platforms, package_manager_names)
-    # this returns 
-    # see here for parsing this thing: http://www.ros.org/reps/rep-0111.html
-
-    rosdep_data = Hash.new
-
-    manager_set = Set.new(package_manager_names)
-
-    Dir.glob(File.join(rosdistro_path,'rosdep','*.yaml')) do |rosdep_filename|
-      rosdep_yaml = YAML.load_file(rosdep_filename, aliases: true)
-      rosdep_data = rosdep_data.deep_merge(rosdep_yaml)
-    end
-
-    # update the platforms list
-    new_platforms = {}
-
-    # look for new platforms and versions
-    rosdep_data.each do |name, deps|
-      # iterate over platform names
-      deps.each do |platform_name, platform_deps|
-
-        if package_manager_names.include? platform_name then next end
-        unless new_platforms.key?(platform_name) then new_platforms[platform_name] = {'versions'=>[]} end
-        unless platform_deps.is_a?(Hash) then next end
-        if platform_deps.key?('packages') then next end
-        if platform_deps.key?('source') then next end
-        if manager_set.intersection(platform_deps.keys).length > 0 then next end
-
-        # iterate over version names
-        platform_deps.each do |version_or_manager_name, version_deps|
-          # add this version name
-          new_platforms[platform_name]['versions'] |= [version_or_manager_name]
-        end
-      end
-    end
-
-    dputs "New Platforms: "
-    dputs YAML.dump(new_platforms)
-
-    return rosdep_data
-  end
-
   def generate_search_deps_list(site)
     site.pages << SearchDepsListPage.new(site)
   end
@@ -629,70 +613,44 @@ class Indexer < Jekyll::Generator
     @errors = @db.errors
 
     # load rosdep data
-    puts ("Loading ros dependencies").green
+    rosdep_results_path = site.config['rosdep_results'] || '_artifacts/rosdeps.json'
+    if File.exist?(rosdep_results_path)
+      puts ("Loading ros dependencies from #{rosdep_results_path}").green
+      rosdep_entries = File.open(rosdep_results_path, 'r') { |f| JSON.load(f) } || {}
+    else
+      raise RuntimeError.new("Rosdep results file #{rosdep_results_path} not found. Run 'make discover' (or 'make test-discover') first.")
+    end
 
-    # TODO: check deps against this when generating pages
-    rosdep_path = site.config['rosdep_path'] || '_remotes/rosdep'
+    platforms = site.data['common']['platforms']
+    raw_rosdeps = {}
 
-    raw_rosdeps = load_rosdeps(
-      rosdep_path,
-      site.data['common']['platforms'],
-      site.data['common']['package_manager_names'].keys)
-
-    debian_descriptions = get_debian_descriptions()
-    pip_descriptions = get_pip_descriptions()
-
-    raw_rosdeps.each do |dep_name, dep_data|
-      platforms = site.data['common']['platforms']
-      manager_set = Set.new(site.data['common']['package_manager_names'])
-      description = ""
+    rosdep_entries.each do |dep_name, entry|
+      next unless entry.is_a?(Hash)
+      raw_rosdeps[dep_name] = entry['raw']
+      resolved = entry['resolved'] || {}
+      description = entry['description'] || ''
 
       platform_data = {}
       platforms.each do |platform_key, platform_details|
         if platform_details['versions'].size > 0
           platform_data[platform_key] = {}
           platform_details['versions'].each_key do |version_key|
-            packages = resolve_dep(platforms, manager_set, platform_key, version_key, dep_data)
-            if packages.is_a?(Array)
-              platform_data[platform_key][version_key] = packages.map { |pkg_name|
-                [pkg_name, get_package_link(platform_key, pkg_name, version_key)]
-              }
-            else
-              # probably an old source entry, see libaria on debian Wheezy
-              platform_data[platform_key][version_key] = [[packages, nil]]
-            end
-          end
-          # Get dep description from debian
-          if platform_key == 'debian'
-            platform_data[platform_key]['bullseye'].each do |key_and_link|
-              debian_key = key_and_link[0]
-              # zero-length debian_descriptions indicates a failed download
-              if debian_descriptions.length > 0
-                if debian_descriptions.has_key?(debian_key)
-                  description = debian_descriptions[debian_key]
-                  break
-                end
-              elsif site.config['use_db_cache'] and
-                  @rosdeps.has_key? dep_name and
-                  @rosdeps[dep_name].has_key? 'description'
-                description = @rosdeps[dep_name]['description']
-                break
-              end
-            end
+            platform_data[platform_key][version_key] = resolve_cached_rosdep_packages(
+              resolved, platform_key, version_key
+            )
           end
         else
-          packages = resolve_dep(platforms, manager_set, platform_key, 'any_version', dep_data)
-          # all platforms that don't have versions currently don't have links available
-          platform_data[platform_key] = packages.map { |pkg_name|
-            [pkg_name, nil]
-          }
+          platform_data[platform_key] = resolve_cached_rosdep_packages(
+            resolved, platform_key, nil
+          )
         end
       end
-      # if debian did not get a description, maybe we got it from pip
-      if description.empty? and pip_descriptions.has_key?(dep_name)
-        description = pip_descriptions[dep_name]
-      end
-      @rosdeps[dep_name] = {'data_per_platform' => platform_data, 'dependants_per_distro' => {}, 'description' => description}
+
+      @rosdeps[dep_name] = {
+        'data_per_platform' => platform_data,
+        'dependants_per_distro' => {},
+        'description' => description
+      }
     end
 
     # get the repositories from the rosdistro files, rosdoc rosinstall files, and other sources

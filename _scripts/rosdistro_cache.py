@@ -81,6 +81,11 @@ def build_cache_config(config):
         },
         'fallback_src_to_doc': True,
         'limit': limit,
+        'rosdep': {
+            'enabled': True,
+            'platforms': 'all',
+            'limit': None,
+        },
     }
     return CacheConfig(raw_cache_cfg)
 

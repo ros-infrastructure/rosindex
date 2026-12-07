@@ -18,6 +18,7 @@ cache_dir: _cache
 rosdistro_cache_config: _artifacts/rosdistro_cache_config.yaml
 discovery_results: _artifacts/discovery.json
 discovery_errors: _artifacts/discovery_errors.json
+rosdep_results: _artifacts/rosdeps.json
 
 # If true, this begins with an existing db
 use_db_cache: false

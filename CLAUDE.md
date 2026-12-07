@@ -6,10 +6,9 @@ This repository contains a Jekyll documentation generator for packages in the RO
 
 Key locations:
 - `_plugins/` – Jekyll plugins (main logic in `rosindex_generator.rb`)
-- `_ruby_libs/` – Ruby helpers, including `discovery.rb`
-- `_scripts/` – helper scripts (pip/debian package descriptions)
+- `_ruby_libs/` – Ruby helpers (`rosindex.rb`, `pages.rb`, `asset_parsers.rb`, `text_rendering.rb`)
+- `_scripts/` – Python cache & discovery scripts (`rosdistro_cache.py` for Format 3 JSON+zstd cache generation, `discovery.py` for extracting `discovery.json`, `discovery_errors.json`, and `rosdeps.json`)
 - `_config.yml`, `_config_devel.yml`, `index.yml`, `_config/` – Jekyll/site configuration
-- `_data/remotes.yml` – repositories imported into `_remotes/` via `vcs`
 - `_layouts/`, `_includes/`, `_sass/` – site templates and styles
 
 ## Building

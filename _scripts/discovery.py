@@ -4,6 +4,7 @@
 
 import argparse
 from collections import defaultdict
+import copy
 import json
 import os
 import sys
@@ -17,6 +18,7 @@ import yaml
 
 DISCOVERY_RESULTS = '_artifacts/discovery.json'
 DISCOVERY_ERRORS = '_artifacts/discovery_errors.json'
+ROSDEP_RESULTS = '_artifacts/rosdeps.json'
 DEFAULT_CONFIG = ['_config.yml', 'index.yml']
 DEFAULT_CACHE_DIR = '_cache'
 
@@ -329,10 +331,102 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
     }
 
 
-def discover_repos(config, output_path, errors_path, cache_dir=DEFAULT_CACHE_DIR):
+def _merge_resolved_metadata(target_resolved, source_resolved):
+    """Fill empty per-package metadata dicts in *target_resolved* from *source_resolved*."""
+    if not isinstance(target_resolved, dict) or not isinstance(source_resolved, dict):
+        return
+    for os_name, src_vers in source_resolved.items():
+        tgt_vers = target_resolved.get(os_name)
+        if not isinstance(src_vers, dict) or not isinstance(tgt_vers, dict):
+            continue
+        for ver, src_insts in src_vers.items():
+            tgt_insts = tgt_vers.get(ver)
+            if not isinstance(src_insts, dict) or not isinstance(tgt_insts, dict):
+                continue
+            for inst_name, src_inst in src_insts.items():
+                tgt_inst = tgt_insts.get(inst_name)
+                if not isinstance(src_inst, dict) or not isinstance(tgt_inst, dict):
+                    continue
+                src_pkgs = src_inst.get('packages')
+                tgt_pkgs = tgt_inst.get('packages')
+                if not isinstance(src_pkgs, dict) or not isinstance(tgt_pkgs, dict):
+                    continue
+                for pkg_name, src_meta in src_pkgs.items():
+                    if not isinstance(src_meta, dict) or not src_meta:
+                        continue
+                    tgt_meta = tgt_pkgs.get(pkg_name)
+                    if not isinstance(tgt_meta, dict):
+                        continue
+                    if not tgt_meta:
+                        tgt_pkgs[pkg_name] = copy.deepcopy(src_meta)
+                    else:
+                        for mk, mv in src_meta.items():
+                            if (mk not in tgt_meta or not tgt_meta[mk]) and mv:
+                                tgt_meta[mk] = mv
+
+
+def _extract_rosdeps(loaded_by_distro, config):
+    """Extract unified rosdep entries from Format 3 caches, newest distros first."""
+    priority_distros = list(reversed(config.get('distros', []))) + list(
+        reversed(config.get('old_distros', []))
+    )
+    for d in loaded_by_distro:
+        if d not in priority_distros:
+            priority_distros.append(d)
+
+    priority_caches = []
+    for distro in priority_distros:
+        pair = loaded_by_distro.get(distro)
+        if pair is None:
+            continue
+        cache, dist = pair
+        res = getattr(cache, 'rosdep_resources', None)
+        if isinstance(res, dict) and isinstance(res.get('keys'), dict) and res['keys']:
+            priority_caches.append((distro, cache, dist))
+
+    if not priority_caches:
+        return {}
+
+    _, primary_cache, primary_dist = priority_caches[0]
+    primary_keys = primary_cache.rosdep_resources.get('keys') or {}
+
+    rosdeps_out = {}
+    for dep_name in sorted(primary_keys):
+        entry = primary_keys[dep_name]
+        if not isinstance(entry, dict):
+            continue
+        merged_resolved = copy.deepcopy(entry.get('resolved') or {})
+        for _, sec_cache, _ in priority_caches[1:]:
+            sec_entry = (sec_cache.rosdep_resources.get('keys') or {}).get(dep_name)
+            if isinstance(sec_entry, dict):
+                _merge_resolved_metadata(merged_resolved, sec_entry.get('resolved'))
+
+        description = primary_dist.get_rosdep_description(
+            dep_name, preferred_platforms=('debian', 'ubuntu')
+        )
+        if not description:
+            for _, _, sec_dist in priority_caches[1:]:
+                description = sec_dist.get_rosdep_description(
+                    dep_name, preferred_platforms=('debian', 'ubuntu')
+                )
+                if description:
+                    break
+
+        rosdeps_out[dep_name] = {
+            'raw': copy.deepcopy(entry.get('raw')),
+            'resolved': merged_resolved,
+            'description': description or '',
+        }
+    return rosdeps_out
+
+
+def discover_repos(
+    config, output_path, errors_path, cache_dir=DEFAULT_CACHE_DIR, rosdeps_path=None
+):
     all_distros = list(config.get('distros', [])) + list(config.get('old_distros', []))
     errors = defaultdict(list)
     repos = {}
+    loaded_by_distro = {}
 
     for distro in reversed(all_distros):
         repos[distro] = []
@@ -345,6 +439,7 @@ def discover_repos(config, output_path, errors_path, cache_dir=DEFAULT_CACHE_DIR
         dist = get_extended_cached_distribution(
             None, distro, cache=cache, allow_lazy_load=False
         )
+        loaded_by_distro[distro] = (cache, dist)
 
         for repo_name, repo in dist.repositories.items():
             try:
@@ -412,6 +507,15 @@ def discover_repos(config, output_path, errors_path, cache_dir=DEFAULT_CACHE_DIR
         json.dump(repos, f, indent=2)
     with open(errors_path, 'w', encoding='utf-8') as f:
         json.dump(dict(errors), f, indent=2)
+
+    rosdeps = None
+    if rosdeps_path:
+        rosdeps = _extract_rosdeps(loaded_by_distro, config)
+        os.makedirs(os.path.dirname(os.path.abspath(rosdeps_path)), exist_ok=True)
+        with open(rosdeps_path, 'w', encoding='utf-8') as f:
+            json.dump(rosdeps, f, indent=2, sort_keys=True)
+        print(f'Wrote {len(rosdeps)} rosdeps to {rosdeps_path}')
+
     print('Completed repo discovery')
     return repos, dict(errors)
 
@@ -440,6 +544,14 @@ def parse_args(argv=None):
         ),
     )
     parser.add_argument(
+        '--rosdeps',
+        default=None,
+        help=(
+            'Path to save rosdep results '
+            f'(defaults to rosdep_results in config or {ROSDEP_RESULTS})'
+        ),
+    )
+    parser.add_argument(
         '--cache-dir',
         default=None,
         help=(
@@ -464,8 +576,9 @@ def main(argv=None):
     )
     output_path = args.path or config.get('discovery_results') or DISCOVERY_RESULTS
     errors_path = args.errors or config.get('discovery_errors') or DISCOVERY_ERRORS
+    rosdeps_path = args.rosdeps or config.get('rosdep_results') or ROSDEP_RESULTS
     cache_dir = args.cache_dir or config.get('cache_dir') or DEFAULT_CACHE_DIR
-    discover_repos(config, output_path, errors_path, cache_dir=cache_dir)
+    discover_repos(config, output_path, errors_path, cache_dir=cache_dir, rosdeps_path=rosdeps_path)
 
 
 if __name__ == '__main__':
