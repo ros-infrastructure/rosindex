@@ -544,6 +544,28 @@ def discover_repos(
                 print(f'repo_name: {repo_name} error: {e}')
                 errors[repo_name].append(e.to_dict())
 
+        for repo_name, fail_entry in sorted((cache.failed_source_repos or {}).items()):
+            if not isinstance(fail_entry, dict):
+                continue
+            failure_kind = 'permanent' if fail_entry.get('permanent') else 'transient'
+            msg_parts = [f'[{distro}] Source repository crawl {failure_kind} failure']
+            if fail_entry.get('error'):
+                msg_parts.append(str(fail_entry['error']))
+            details = []
+            if fail_entry.get('url'):
+                details.append(f"url={fail_entry['url']}")
+            if fail_entry.get('version'):
+                details.append(f"version={fail_entry['version']}")
+            if fail_entry.get('failed_at'):
+                details.append(f"failed_at={fail_entry['failed_at']}")
+            msg = ': '.join(msg_parts)
+            if details:
+                msg = f"{msg} ({', '.join(details)})"
+            errors[repo_name].append({
+                'msg': msg,
+                'repo_id': f'{distro}/{repo_name}',
+            })
+
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(errors_path)), exist_ok=True)
     with open(output_path, 'w', encoding='utf-8') as f:
