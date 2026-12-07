@@ -182,6 +182,16 @@ def _extract_doc_from_repo_metadata(repo_cache, meta_key, candidates, root_pkg_d
     return None, None, None
 
 
+def _get_dict_field(pkg_data, rel_res, key):
+    val = pkg_data.get(key)
+    if isinstance(val, dict):
+        return val
+    rel_val = rel_res.get(key)
+    if isinstance(rel_val, dict):
+        return rel_val
+    return {}
+
+
 def _extract_package_entry(pkg_name, pkg_data, rel_res=None, release_version=None):
     rel_res = rel_res if isinstance(rel_res, dict) else {}
     pkg_data = pkg_data if isinstance(pkg_data, dict) else {}
@@ -244,6 +254,11 @@ def _extract_package_entry(pkg_name, pkg_data, rel_res=None, release_version=Non
         'msg_files': msg_files,
         'srv_files': srv_files,
         'action_files': action_files,
+        'msg_definitions': _get_dict_field(pkg_data, rel_res, 'msg_definitions'),
+        'srv_definitions': _get_dict_field(pkg_data, rel_res, 'srv_definitions'),
+        'action_definitions': _get_dict_field(pkg_data, rel_res, 'action_definitions'),
+        'plugin_definitions': _get_dict_field(pkg_data, rel_res, 'plugin_definitions'),
+        'launch_summaries': _get_dict_field(pkg_data, rel_res, 'launch_summaries'),
     }
     if extra_readmes:
         entry['readmes'] = extra_readmes

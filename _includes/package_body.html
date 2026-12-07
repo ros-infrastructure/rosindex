@@ -14,8 +14,9 @@ Assumes distro and package are defined
     {% assign n_launch = package.data.launch_data | size %}
     {% assign n_msgs = package.data.msg_files | size %}
     {% assign n_srvs = package.data.srv_files | size %}
+    {% assign n_actions = package.data.action_files | size %}
     {% assign n_plugins = package.data.plugin_data | size %}
-    {% assign n_assets = n_launch | plus: n_srvs | plus: n_msgs | plus: n_plugins %}
+    {% assign n_assets = n_launch | plus: n_srvs | plus: n_msgs | plus: n_actions | plus: n_plugins %}
     <a class="nav-link" href="#{{distro}}-assets" data-bs-toggle="tab"><span class="badge text-bg-{%if n_assets == 0%}secondary{%else%}primary{%endif%}">{{n_assets}}</span> Assets</a>
   </li>
   <li class="nav-item better-tabs">
@@ -297,19 +298,64 @@ Assumes distro and package are defined
           <ul>
             {% for f in package.data.launch_data %}
               <li><a href="{{package.data.browse_uri}}/{{f.relpath}}" target="_blank">{{f.relpath}}</a>
+                {% if f.format %}<span class="badge text-bg-secondary ms-1">{{ f.format }}</span>{% endif %}
                 <ul class="list-unstyled">
-                  {% if f.comment %}
-                    <li><em>{{f.comment}}</em></li>
+                  {% assign launch_desc = f.description | default: f.comment %}
+                  {% if launch_desc and launch_desc != '' %}
+                    <li><em>{{ launch_desc | escape }}</em></li>
                   {% endif %}
+                  {% assign n_args = f.args | size %}
+                  {% if n_args > 0 %}
                   <li>
                     <ul>
                       {% for a in f.args %}
                         {% unless a.value %}
-                          <li><strong>{{a.name}}</strong> {%if a.default%}<em>&#91;default: {{a.default}}&#93;{%endif%} {% if a.doc%} &#8212; {{a.doc}}{%endif%}</em></li>
+                          {% assign arg_desc = a.description | default: a.doc %}
+                          <li><strong>{{ a.name | escape }}</strong>{% if a.default %} <em>&#91;default: {{ a.default | escape }}&#93;</em>{% endif %}{% if a.choices and a.choices != empty %} <em>&#91;choices: {{ a.choices | join: ', ' | escape }}&#93;</em>{% endif %}{% if arg_desc and arg_desc != '' %} <em>&#8212; {{ arg_desc | escape }}</em>{% endif %}</li>
                         {% endunless %}
                       {% endfor %}
                     </ul>
                   </li>
+                  {% endif %}
+                  {% assign n_nodes = f.nodes | size %}
+                  {% if n_nodes > 0 %}
+                  <li>
+                    <small class="text-muted">Nodes:</small>
+                    <ul>
+                      {% for n in f.nodes %}
+                        {% assign node_pkg = n.package | default: n.pkg %}
+                        {% assign node_exe = n.executable | default: n.exec | default: n.type %}
+                        <li>
+                          {% if node_pkg and node_exe %}
+                            <code>{{ node_pkg | escape }}/{{ node_exe | escape }}</code>
+                          {% elsif node_pkg and n.plugin %}
+                            <code>{{ node_pkg | escape }}</code> (<code>{{ n.plugin | escape }}</code>)
+                          {% elsif n.plugin %}
+                            <code>{{ n.plugin | escape }}</code>
+                          {% elsif node_exe %}
+                            <code>{{ node_exe | escape }}</code>
+                          {% elsif node_pkg %}
+                            <code>{{ node_pkg | escape }}</code>
+                          {% endif %}
+                          {% if n.name %}
+                            <span class="text-muted">({{ n.name | escape }})</span>
+                          {% endif %}
+                        </li>
+                      {% endfor %}
+                    </ul>
+                  </li>
+                  {% endif %}
+                  {% assign n_includes = f.includes | size %}
+                  {% if n_includes > 0 %}
+                  <li>
+                    <small class="text-muted">Includes:</small>
+                    <ul>
+                      {% for inc in f.includes %}
+                        <li><code>{% if inc.file %}{{ inc.file | escape }}{% else %}{{ inc | escape }}{% endif %}</code></li>
+                      {% endfor %}
+                    </ul>
+                  </li>
+                  {% endif %}
                 </ul>
               </li>
             {%endfor%}
@@ -331,7 +377,15 @@ Assumes distro and package are defined
             {% assign msg_name = f | split: '/' | last | split: '.' | first %}
             <li><a href="https://docs.ros.org/en/{{distro}}/p/{{package.name}}/msg/{{msg_name}}.html"
                 target="_blank"><strong>{{msg_name}}</strong></a> [<a href="{{package.data.browse_uri}}/{{f}}"
-                target="_blank">Source</a>]</li>
+                target="_blank">Source</a>]
+              {% assign msg_def = package.data.msg_definitions[f] %}
+              {% if msg_def and msg_def != '' %}
+                <details class="mt-1 mb-1">
+                  <summary class="text-muted small">View definition</summary>
+                  <pre class="bg-body-tertiary p-2 rounded border mb-2 mt-1"><code>{{ msg_def | escape }}</code></pre>
+                </details>
+              {% endif %}
+            </li>
             {%endfor%}
           </ul>
         {% else %}
@@ -351,11 +405,47 @@ Assumes distro and package are defined
             {% assign srv_name = f | split: '/' | last | split: '.' | first %}
             <li><a href="https://docs.ros.org/en/{{distro}}/p/{{package.name}}/srv/{{srv_name}}.html"
                 target="_blank"><strong>{{srv_name}}</strong></a> [<a href="{{package.data.browse_uri}}/{{f}}"
-                target="_blank">Source</a>]</li>
+                target="_blank">Source</a>]
+              {% assign srv_def = package.data.srv_definitions[f] %}
+              {% if srv_def and srv_def != '' %}
+                <details class="mt-1 mb-1">
+                  <summary class="text-muted small">View definition</summary>
+                  <pre class="bg-body-tertiary p-2 rounded border mb-2 mt-1"><code>{{ srv_def | escape }}</code></pre>
+                </details>
+              {% endif %}
+            </li>
             {%endfor%}
           </ul>
         {% else %}
           <em>No service files found</em>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">Actions</h3>
+      </div>
+      <div class="card-body">
+        {% if n_actions > 0 %}
+          <ul>
+            {% for f in package.data.action_files %}
+            {% assign action_name = f | split: '/' | last | split: '.' | first %}
+            <li><a href="https://docs.ros.org/en/{{distro}}/p/{{package.name}}/action/{{action_name}}.html"
+                target="_blank"><strong>{{action_name}}</strong></a> [<a href="{{package.data.browse_uri}}/{{f}}"
+                target="_blank">Source</a>]
+              {% assign action_def = package.data.action_definitions[f] %}
+              {% if action_def and action_def != '' %}
+                <details class="mt-1 mb-1">
+                  <summary class="text-muted small">View definition</summary>
+                  <pre class="bg-body-tertiary p-2 rounded border mb-2 mt-1"><code>{{ action_def | escape }}</code></pre>
+                </details>
+              {% endif %}
+            </li>
+            {%endfor%}
+          </ul>
+        {% else %}
+          <em>No action files found.</em>
         {% endif %}
       </div>
     </div>
@@ -368,7 +458,24 @@ Assumes distro and package are defined
         {% if n_plugins > 0 %}
           <ul>
             {% for f in package.data.plugin_data %}
-              <li><a href="{{package.data.browse_uri}}/{{f.file}}" target="_blank">{{f.name}}</a></li>
+              <li><a href="{{package.data.browse_uri}}/{{f.file}}" target="_blank">{{f.name}}</a>
+                {% assign n_classes = f.classes | size %}
+                {% if n_classes > 0 %}
+                  <ul>
+                    {% for c in f.classes %}
+                      <li>
+                        <code>{{ c.type | default: c.name | escape }}</code>
+                        {% if c.base_class_type %}
+                          <span class="text-muted">(base: <code>{{ c.base_class_type | escape }}</code>)</span>
+                        {% endif %}
+                        {% if c.description %}
+                          &#8212; {{ c.description | escape }}
+                        {% endif %}
+                      </li>
+                    {% endfor %}
+                  </ul>
+                {% endif %}
+              </li>
             {%endfor%}
           </ul>
         {% else %}

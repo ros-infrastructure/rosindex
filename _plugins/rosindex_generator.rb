@@ -358,14 +358,19 @@ class Indexer < Jekyll::Generator
         site, pkg_cache['changelog'], changelog_filename, raw_uri, browse_uri,
         truncation: pkg_cache['changelog_truncation'])
 
-      # Extract cached launch, msg, srv, and plugin assets
+      # Extract cached launch, msg, srv, action, and plugin assets
       launch_errors = []
-      launch_data = extract_launch_data(pkg_cache['launch_files'], launch_errors)
+      launch_data = extract_launch_data(pkg_cache['launch_files'], pkg_cache['launch_summaries'], launch_errors)
       @errors[repo.name].concat(launch_errors) unless launch_errors.empty?
       msg_files = (pkg_cache['msg_files'] || []).map(&:to_s)
       srv_files = (pkg_cache['srv_files'] || []).map(&:to_s)
       action_files = (pkg_cache['action_files'] || []).map(&:to_s)
-      plugin_data = REXML::XPath.each(manifest_doc, '//export/*[@plugin]').map {|e| {'name'=>e.name, 'file'=>e.attributes['plugin'].sub('${prefix}','')}}
+      msg_definitions = pkg_cache['msg_definitions'].is_a?(Hash) ? pkg_cache['msg_definitions'] : {}
+      srv_definitions = pkg_cache['srv_definitions'].is_a?(Hash) ? pkg_cache['srv_definitions'] : {}
+      action_definitions = pkg_cache['action_definitions'].is_a?(Hash) ? pkg_cache['action_definitions'] : {}
+      plugin_errors = []
+      plugin_data = extract_plugin_data(manifest_doc, pkg_cache['plugin_definitions'], package_name, plugin_errors)
+      @errors[repo.name].concat(plugin_errors) unless plugin_errors.empty?
 
       if $ros_distros.include? distro
         # ROS 1
@@ -408,6 +413,9 @@ class Indexer < Jekyll::Generator
         'msg_files' => msg_files,
         'srv_files' => srv_files,
         'action_files' => action_files,
+        'msg_definitions' => msg_definitions,
+        'srv_definitions' => srv_definitions,
+        'action_definitions' => action_definitions,
       }
 
     rescue REXML::ParseException => e

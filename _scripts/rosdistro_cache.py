@@ -70,6 +70,11 @@ def build_cache_config(config):
             'msg_files': {'enabled': True},
             'srv_files': {'enabled': True},
             'action_files': {'enabled': True},
+            'msg_definitions': {'enabled': True},
+            'srv_definitions': {'enabled': True},
+            'action_definitions': {'enabled': True},
+            'plugin_definitions': {'enabled': True},
+            'launch_summaries': {'enabled': True},
         },
         'source_repo_metadata': {
             'stars': {'enabled': True},
@@ -110,16 +115,6 @@ def _missing_caches(cache_dir, distros):
     return missing
 
 
-def _non_negative_int(value):
-    try:
-        parsed = int(value)
-    except ValueError as e:
-        raise argparse.ArgumentTypeError(str(e))
-    if parsed < 0:
-        raise argparse.ArgumentTypeError(f'must be >= 0 (got {parsed})')
-    return parsed
-
-
 def _positive_int(value):
     try:
         parsed = int(value)
@@ -127,6 +122,16 @@ def _positive_int(value):
         raise argparse.ArgumentTypeError(str(e))
     if parsed < 1:
         raise argparse.ArgumentTypeError(f'must be >= 1 (got {parsed})')
+    return parsed
+
+
+def _non_negative_int(value):
+    try:
+        parsed = int(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
+    if parsed < 0:
+        raise argparse.ArgumentTypeError(f'must be >= 0 (got {parsed})')
     return parsed
 
 
