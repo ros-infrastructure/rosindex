@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-"""Prepare a JSON file with discovered repos and package resources from the rosdistro extended cache."""
+"""Prepare JSON files with discovered repos, errors, and rosdeps from rosdistro caches."""
 
 import argparse
 from collections import defaultdict
@@ -10,17 +10,16 @@ import os
 import sys
 
 from rosdistro import (
-    DistributionCache,
     get_extended_cached_distribution,
-    load_cache_data,
+    get_index_url,
 )
+from rosdistro.distribution_cache_generator import generate_distribution_caches
 import yaml
 
 DISCOVERY_RESULTS = '_artifacts/discovery.json'
 DISCOVERY_ERRORS = '_artifacts/discovery_errors.json'
 ROSDEP_RESULTS = '_artifacts/rosdeps.json'
 DEFAULT_CONFIG = ['_config.yml', 'index.yml']
-DEFAULT_CACHE_DIR = '_cache'
 
 README_CANDIDATES = ('README.md', 'README.rst', 'README.txt', 'README')
 CHANGELOG_CANDIDATES = ('CHANGELOG.rst', 'CHANGELOG.md', 'CHANGELOG.txt', 'CHANGELOG')
@@ -58,21 +57,6 @@ def _format_commit_date(raw_date):
     if len(date_str) >= 10:
         return date_str[:10]
     return date_str
-
-
-def _load_distribution_cache(cache_dir, distro):
-    candidates = (
-        os.path.join(cache_dir, f'{distro}-extended-cache.json'),
-        os.path.join(cache_dir, f'{distro}-extended-cache.json.zst'),
-        os.path.join(cache_dir, f'{distro}-cache.yaml'),
-        os.path.join(cache_dir, f'{distro}-cache.yaml.gz'),
-    )
-    for path in candidates:
-        if os.path.exists(path):
-            with open(path, 'rb') as f:
-                data = load_cache_data(f.read(), filename=path)
-            return DistributionCache(distro, data), path
-    return None, None
 
 
 def _get_release_repo_version(release_repo, repo_cache=None):
@@ -462,9 +446,23 @@ def _extract_rosdeps(loaded_by_distro, config):
 
 
 def discover_repos(
-    config, output_path, errors_path, cache_dir=DEFAULT_CACHE_DIR, rosdeps_path=None
+    config, output_path, errors_path, index_url=None, rosdeps_path=None
 ):
     all_distros = list(config.get('distros', [])) + list(config.get('old_distros', []))
+    unique_distros = list(dict.fromkeys(all_distros))
+    resolved_index_url = index_url or config.get('rosdistro_index_url') or get_index_url()
+    caches_by_distro = (
+        generate_distribution_caches(
+            resolved_index_url,
+            dist_names=unique_distros,
+            ignore_local=True,
+            cache_only=True,
+            output_dir=None,
+        )
+        if unique_distros
+        else {}
+    )
+
     errors = defaultdict(list)
     repos = {}
     loaded_by_distro = {}
@@ -472,10 +470,7 @@ def discover_repos(
     for distro in reversed(all_distros):
         repos[distro] = []
         print(f'processing discovery for rosdistro: {distro}')
-        cache, cache_path = _load_distribution_cache(cache_dir, distro)
-        if cache is None:
-            print(f'Could not find cache file for {distro} in {cache_dir}')
-            continue
+        cache = caches_by_distro[distro]
 
         dist = get_extended_cached_distribution(
             None, distro, cache=cache, allow_lazy_load=False
@@ -516,7 +511,7 @@ def discover_repos(
                 else:
                     raise IndexException(
                         f'No source, doc, or release information for repo: {repo_name} '
-                        f'in rosdistro cache: {cache_path}'
+                        f'in rosdistro cache for {distro}'
                     )
 
                 repos[distro].append({
@@ -617,12 +612,9 @@ def parse_args(argv=None):
         ),
     )
     parser.add_argument(
-        '--cache-dir',
+        '--index-url',
         default=None,
-        help=(
-            'Directory containing rosdistro cache files '
-            f'(defaults to cache_dir in config or {DEFAULT_CACHE_DIR})'
-        ),
+        help='Override rosdistro index URL (defaults to rosdistro_index_url in config or get_index_url())',
     )
     return parser.parse_args(argv)
 
@@ -642,8 +634,14 @@ def main(argv=None):
     output_path = args.path or config.get('discovery_results') or DISCOVERY_RESULTS
     errors_path = args.errors or config.get('discovery_errors') or DISCOVERY_ERRORS
     rosdeps_path = args.rosdeps or config.get('rosdep_results') or ROSDEP_RESULTS
-    cache_dir = args.cache_dir or config.get('cache_dir') or DEFAULT_CACHE_DIR
-    discover_repos(config, output_path, errors_path, cache_dir=cache_dir, rosdeps_path=rosdeps_path)
+    index_url = args.index_url or config.get('rosdistro_index_url') or get_index_url()
+    discover_repos(
+        config,
+        output_path,
+        errors_path,
+        index_url=index_url,
+        rosdeps_path=rosdeps_path,
+    )
 
 
 if __name__ == '__main__':

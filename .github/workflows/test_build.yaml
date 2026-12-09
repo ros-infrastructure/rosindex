@@ -10,27 +10,6 @@ jobs:
     - name: 'Build Image'
       run: |
         ./docker/build.sh
-    - name: 'Restore rosdistro extended cache'
-      id: restore-rosdistro-cache
-      uses: actions/cache/restore@v4
-      with:
-        path: _cache/*-extended-cache.json.zst
-        key: rosdistro-extended-cache-v3-json-zst-${{ hashFiles('_config.yml', 'index.yml', '_scripts/rosdistro_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: |
-          rosdistro-extended-cache-v3-json-zst-${{ hashFiles('_config.yml', 'index.yml', '_scripts/rosdistro_cache.py') }}-
-          rosdistro-extended-cache-v3-json-zst-
-    - name: 'Update rosdistro extended cache'
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: |
-        # Extend minimum source cache TTL to 6 hours (21600s) for testing
-        ./docker/run.sh make rosdistro-cache ROSDISTRO_MIN_UPDATE_DELTA=21600
-    - name: 'Save rosdistro extended cache'
-      if: always()
-      uses: actions/cache/save@v4
-      with:
-        path: _cache/*-extended-cache.json.zst
-        key: rosdistro-extended-cache-v3-json-zst-${{ hashFiles('_config.yml', 'index.yml', '_scripts/rosdistro_cache.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
     - name: 'Run Full Build'
       run: |
         ./docker/run.sh make build

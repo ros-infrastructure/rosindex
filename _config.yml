@@ -15,7 +15,6 @@ google_analytics_tag_id: 'G-EVD5Z6G6NH'
 #highlighter: pygments
 
 cache_dir: _cache
-rosdistro_cache_config: _artifacts/rosdistro_cache_config.yaml
 discovery_results: _artifacts/discovery.json
 discovery_errors: _artifacts/discovery_errors.json
 rosdep_results: _artifacts/rosdeps.json

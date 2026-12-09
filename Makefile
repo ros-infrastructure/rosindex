@@ -16,20 +16,13 @@ search_config=_config/search_index.yml
 .PHONY: build discover test-discover \
         update scrape search-index serve test-serve test-build \
         clean-sources clean-cache clean-cache-devel clean \
-        rosdistro-cache rosdistro-cache-devel update-rosdistro
+        update-rosdistro
 
 CONFIG_FILES ?= $(config_file),$(index_file)
 DEVEL_CONFIG_FILES ?= $(config_file),$(index_file),$(devel_config_file)
 
-ROSDISTRO_CACHE_CONFIG := _artifacts/rosdistro_cache_config.yaml
-DEVEL_ROSDISTRO_CACHE_CONFIG := _artifacts/rosdistro_cache_config_devel.yaml
-ROSDISTRO_CACHE_SCRIPT := _scripts/rosdistro_cache.py
-ROSDISTRO_MIN_UPDATE_DELTA ?=
-ROSDISTRO_MIN_UPDATE_DELTA_ARG = $(if $(ROSDISTRO_MIN_UPDATE_DELTA),--min-update-delta=$(ROSDISTRO_MIN_UPDATE_DELTA))
-ROSDISTRO_JOBS ?=
-ROSDISTRO_JOBS_ARG = $(if $(ROSDISTRO_JOBS),--jobs=$(ROSDISTRO_JOBS))
-ROSDISTRO_PROFILE_DIR ?=
-ROSDISTRO_PROFILE_DIR_ARG = $(if $(ROSDISTRO_PROFILE_DIR),--profile-dir=$(ROSDISTRO_PROFILE_DIR))
+ROSDISTRO_INDEX_URL ?=
+ROSDISTRO_INDEX_URL_ARG = $(if $(ROSDISTRO_INDEX_URL),--index-url=$(ROSDISTRO_INDEX_URL))
 DISCOVERY_SCRIPT = _scripts/discovery.py
 DISCOVERY_RESULTS = _artifacts/discovery.json
 DISCOVERY_ERRORS = _artifacts/discovery_errors.json
@@ -42,42 +35,26 @@ ROSDISTRO_ENV = _artifacts/rosdistro_env
 
 $(ROSDISTRO_ENV):
 	python3 -m venv $(ROSDISTRO_ENV)
-	$(ROSDISTRO_ENV)/bin/python -m pip install "rosdistro[profile] @ git+https://github.com/ros-infrastructure/rosdistro.git@extended_cache_refactor"
+	$(ROSDISTRO_ENV)/bin/python -m pip install "rosdistro @ git+https://github.com/ros-infrastructure/rosdistro.git@extended_cache_refactor"
 
 update-rosdistro: $(ROSDISTRO_ENV)
-	$(ROSDISTRO_ENV)/bin/python -m pip install --upgrade --force-reinstall "rosdistro[profile] @ git+https://github.com/ros-infrastructure/rosdistro.git@extended_cache_refactor"
-
-rosdistro-cache: $(ROSDISTRO_ENV)
-	@echo "Get rosdistro cache files"
-	$(ROSDISTRO_ENV)/bin/python $(ROSDISTRO_CACHE_SCRIPT) --config=$(CONFIG_FILES) --cache-dir=$(cache_dir) --cache-config-out=$(ROSDISTRO_CACHE_CONFIG) --profile $(ROSDISTRO_MIN_UPDATE_DELTA_ARG) $(ROSDISTRO_JOBS_ARG) $(ROSDISTRO_PROFILE_DIR_ARG)
-
-rosdistro-cache-devel: $(ROSDISTRO_ENV)
-	@echo "Get rosdistro cache files (devel config)"
-	$(ROSDISTRO_ENV)/bin/python $(ROSDISTRO_CACHE_SCRIPT) --config=$(DEVEL_CONFIG_FILES) --cache-dir=$(devel_cache_dir) --cache-config-out=$(DEVEL_ROSDISTRO_CACHE_CONFIG) --profile $(ROSDISTRO_MIN_UPDATE_DELTA_ARG) $(ROSDISTRO_JOBS_ARG) $(ROSDISTRO_PROFILE_DIR_ARG)
+	$(ROSDISTRO_ENV)/bin/python -m pip install --upgrade --force-reinstall "rosdistro @ git+https://github.com/ros-infrastructure/rosdistro.git@extended_cache_refactor"
 
 $(DISCOVERY_RESULTS): $(ROSDISTRO_ENV)
-	@echo "Ensure rosdistro cache files exist"
-	$(ROSDISTRO_ENV)/bin/python $(ROSDISTRO_CACHE_SCRIPT) --config=$(CONFIG_FILES) --cache-dir=$(cache_dir) --cache-config-out=$(ROSDISTRO_CACHE_CONFIG) --skip-if-present
 	@echo "Rebuild discovery file that contains discovered repos"
-	$(ROSDISTRO_ENV)/bin/python $(DISCOVERY_SCRIPT) --config=$(CONFIG_FILES) --path=$(DISCOVERY_RESULTS) --errors=$(DISCOVERY_ERRORS) --rosdeps=$(ROSDEP_RESULTS) --cache-dir=$(cache_dir)
+	$(ROSDISTRO_ENV)/bin/python $(DISCOVERY_SCRIPT) --config=$(CONFIG_FILES) --path=$(DISCOVERY_RESULTS) --errors=$(DISCOVERY_ERRORS) --rosdeps=$(ROSDEP_RESULTS) $(ROSDISTRO_INDEX_URL_ARG)
 
 $(DEVEL_DISCOVERY_RESULTS): $(ROSDISTRO_ENV)
-	@echo "Ensure rosdistro cache files exist (devel config)"
-	$(ROSDISTRO_ENV)/bin/python $(ROSDISTRO_CACHE_SCRIPT) --config=$(DEVEL_CONFIG_FILES) --cache-dir=$(devel_cache_dir) --cache-config-out=$(DEVEL_ROSDISTRO_CACHE_CONFIG) --skip-if-present
 	@echo "Rebuild discovery file that contains discovered repos (devel config)"
-	$(ROSDISTRO_ENV)/bin/python $(DISCOVERY_SCRIPT) --config=$(DEVEL_CONFIG_FILES) --path=$(DEVEL_DISCOVERY_RESULTS) --errors=$(DEVEL_DISCOVERY_ERRORS) --rosdeps=$(DEVEL_ROSDEP_RESULTS) --cache-dir=$(devel_cache_dir)
+	$(ROSDISTRO_ENV)/bin/python $(DISCOVERY_SCRIPT) --config=$(DEVEL_CONFIG_FILES) --path=$(DEVEL_DISCOVERY_RESULTS) --errors=$(DEVEL_DISCOVERY_ERRORS) --rosdeps=$(DEVEL_ROSDEP_RESULTS) $(ROSDISTRO_INDEX_URL_ARG)
 
 discover: $(ROSDISTRO_ENV)
-	@echo "Ensure rosdistro cache files exist"
-	$(ROSDISTRO_ENV)/bin/python $(ROSDISTRO_CACHE_SCRIPT) --config=$(CONFIG_FILES) --cache-dir=$(cache_dir) --cache-config-out=$(ROSDISTRO_CACHE_CONFIG) --skip-if-present
 	@echo "Rebuild discovery file that contains discovered repos"
-	$(ROSDISTRO_ENV)/bin/python $(DISCOVERY_SCRIPT) --config=$(CONFIG_FILES) --path=$(DISCOVERY_RESULTS) --errors=$(DISCOVERY_ERRORS) --rosdeps=$(ROSDEP_RESULTS) --cache-dir=$(cache_dir)
+	$(ROSDISTRO_ENV)/bin/python $(DISCOVERY_SCRIPT) --config=$(CONFIG_FILES) --path=$(DISCOVERY_RESULTS) --errors=$(DISCOVERY_ERRORS) --rosdeps=$(ROSDEP_RESULTS) $(ROSDISTRO_INDEX_URL_ARG)
 
 test-discover: $(ROSDISTRO_ENV)
-	@echo "Ensure rosdistro cache files exist (devel config)"
-	$(ROSDISTRO_ENV)/bin/python $(ROSDISTRO_CACHE_SCRIPT) --config=$(DEVEL_CONFIG_FILES) --cache-dir=$(devel_cache_dir) --cache-config-out=$(DEVEL_ROSDISTRO_CACHE_CONFIG) --skip-if-present
 	@echo "Rebuild discovery file that contains discovered repos (devel config)"
-	$(ROSDISTRO_ENV)/bin/python $(DISCOVERY_SCRIPT) --config=$(DEVEL_CONFIG_FILES) --path=$(DEVEL_DISCOVERY_RESULTS) --errors=$(DEVEL_DISCOVERY_ERRORS) --rosdeps=$(DEVEL_ROSDEP_RESULTS) --cache-dir=$(devel_cache_dir)
+	$(ROSDISTRO_ENV)/bin/python $(DISCOVERY_SCRIPT) --config=$(DEVEL_CONFIG_FILES) --path=$(DEVEL_DISCOVERY_RESULTS) --errors=$(DEVEL_DISCOVERY_ERRORS) --rosdeps=$(DEVEL_ROSDEP_RESULTS) $(ROSDISTRO_INDEX_URL_ARG)
 
 build: discover
 	bundle exec jekyll build --verbose --trace -d $(site_path) --config=$(CONFIG_FILES)
