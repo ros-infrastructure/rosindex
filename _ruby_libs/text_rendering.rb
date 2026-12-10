@@ -121,8 +121,6 @@ def render_cached_doc(site, content, file_name, raw_uri, browse_uri, truncation:
     end
   elsif total_lines
     file_md += "\n\nFile truncated at #{kept_lines} of #{total_lines} lines ([see the full file](#{full_file_url}))"
-  elsif file_md =~ /\ATruncated content at \d+ of \d+ lines\z/ || file_md =~ /\nTruncated content at \d+ of \d+ lines\z/
-    file_md += " ([see the full file](#{full_file_url}))"
   end
 
   file_html = render_md(site, file_md)
