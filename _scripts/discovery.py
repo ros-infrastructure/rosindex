@@ -83,7 +83,7 @@ def _get_cached_release_manifest(dist, release_repo):
 
 
 def _is_valid_doc(content):
-    return isinstance(content, str) and bool(content) and content != 'Missing'
+    return isinstance(content, str) and bool(content)
 
 
 def _looks_like_rst(content):
