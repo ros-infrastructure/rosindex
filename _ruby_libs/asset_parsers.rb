@@ -2,30 +2,14 @@
 require 'rexml/document'
 require 'rexml/xpath'
 
-def parse_launch_xml(launch_xml, relpath)
-  dputs " ---- Parsing launchfile: #{relpath}"
-
-  doc = REXML::Document.new(launch_xml.to_s)
-
-  return {
-    'relpath' => relpath,
-    'comment' => if doc.comments.length > 0 then doc.comments[0].to_s else '' end,
-    'args' => REXML::XPath.each(doc, '//arg').map {|e| e.attributes},
-    'includes' => REXML::XPath.each(doc, '//include').map {|e| e.attributes},
-    'nodes' => REXML::XPath.each(doc, '//node').map {|e| e.attributes}
-  }
-end
-
 def _normalize_launch_args(raw_args)
   return [] unless raw_args.is_a?(Array)
   raw_args.filter_map do |a|
     next unless a.is_a?(Hash)
-    arg_desc = a['description'] || a['doc']
     entry = {
       'name' => a['name'].to_s,
       'default' => a['default'],
-      'description' => arg_desc,
-      'doc' => arg_desc
+      'description' => a['description']
     }
     entry['choices'] = a['choices'] if a['choices'].is_a?(Array)
     entry
@@ -45,53 +29,25 @@ def _normalize_launch_nodes(raw_nodes)
   end
 end
 
-def _safe_parse_launch_xml(content, relpath, errors_list = nil)
-  parse_launch_xml(content, relpath)
-rescue Exception => e
-  if errors_list
-    msg = "Failed to parse launchfile #{relpath}: #{e}"
-    errors_list << (defined?(IndexException) ? IndexException.new(msg) : msg)
-  end
-  {'relpath' => relpath, 'comment' => '', 'args' => [], 'includes' => [], 'nodes' => []}
-end
-
-def extract_launch_data(launch_files, launch_summaries = nil, errors_list = nil)
-  if launch_summaries.is_a?(Array) && errors_list.nil?
-    errors_list = launch_summaries
-    launch_summaries = nil
-  end
-
-  summaries = launch_summaries.is_a?(Hash) ? launch_summaries : {}
-  inline_xml = {}
-  legacy_items = {}
-  ordered_paths = []
-
-  if launch_files.is_a?(Hash)
-    launch_files.each do |relpath, content|
+def extract_launch_data(launch_files, launch_summaries = nil)
+  summaries = {}
+  if launch_summaries.is_a?(Hash)
+    launch_summaries.each do |relpath, summary|
       rel = relpath.to_s.tr('\\', '/').sub(/\A\/+/, '')
-      ordered_paths << rel unless ordered_paths.include?(rel)
-      inline_xml[rel] = content if content.is_a?(String) && !content.empty?
+      summaries[rel] = summary
     end
-  elsif launch_files.is_a?(Array)
+  end
+
+  ordered_paths = []
+  if launch_files.is_a?(Array)
     launch_files.each do |item|
-      if item.is_a?(Hash)
-        rel = (item['relpath'] || item['path'] || '').to_s.tr('\\', '/').sub(/\A\/+/, '')
-        ordered_paths << rel unless ordered_paths.include?(rel)
-        if item['content'].is_a?(String) && !item['content'].empty?
-          inline_xml[rel] = item['content']
-        else
-          legacy_items[rel] = item
-        end
-      else
-        rel = item.to_s.tr('\\', '/').sub(/\A\/+/, '')
-        ordered_paths << rel unless ordered_paths.include?(rel)
-      end
+      rel = item.to_s.tr('\\', '/').sub(/\A\/+/, '')
+      ordered_paths << rel unless ordered_paths.include?(rel)
     end
   end
 
   unless summaries.empty?
-    summaries.each_key do |relpath|
-      rel = relpath.to_s.tr('\\', '/').sub(/\A\/+/, '')
+    summaries.each_key do |rel|
       ordered_paths << rel unless ordered_paths.include?(rel)
     end
     ordered_paths.sort!
@@ -102,29 +58,16 @@ def extract_launch_data(launch_files, launch_summaries = nil, errors_list = nil)
   ordered_paths.map do |relpath|
     summary = summaries[relpath]
     if summary.is_a?(Hash)
-      desc = summary['description'].to_s
       {
         'relpath' => relpath,
         'format' => summary['format'],
-        'comment' => desc,
-        'description' => desc,
+        'description' => summary['description'].to_s,
         'args' => _normalize_launch_args(summary['args']),
         'nodes' => _normalize_launch_nodes(summary['nodes']),
         'includes' => (summary['includes'] || []).map(&:to_s)
       }
-    elsif inline_xml.key?(relpath)
-      _safe_parse_launch_xml(inline_xml[relpath], relpath, errors_list)
-    elsif legacy_items.key?(relpath)
-      item = legacy_items[relpath]
-      {
-        'relpath' => relpath,
-        'comment' => item['comment'] || '',
-        'args' => item['args'] || [],
-        'includes' => item['includes'] || [],
-        'nodes' => item['nodes'] || []
-      }
     else
-      {'relpath' => relpath, 'comment' => '', 'args' => [], 'includes' => [], 'nodes' => []}
+      {'relpath' => relpath, 'description' => '', 'args' => [], 'includes' => [], 'nodes' => []}
     end
   end
 end

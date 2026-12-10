@@ -300,19 +300,15 @@ Assumes distro and package are defined
               <li><a href="{{package.data.browse_uri}}/{{f.relpath}}" target="_blank">{{f.relpath}}</a>
                 {% if f.format %}<span class="badge text-bg-secondary ms-1">{{ f.format }}</span>{% endif %}
                 <ul class="list-unstyled">
-                  {% assign launch_desc = f.description | default: f.comment %}
-                  {% if launch_desc and launch_desc != '' %}
-                    <li><em>{{ launch_desc | escape }}</em></li>
+                  {% if f.description and f.description != '' %}
+                    <li><em>{{ f.description | escape }}</em></li>
                   {% endif %}
                   {% assign n_args = f.args | size %}
                   {% if n_args > 0 %}
                   <li>
                     <ul>
                       {% for a in f.args %}
-                        {% unless a.value %}
-                          {% assign arg_desc = a.description | default: a.doc %}
-                          <li><strong>{{ a.name | escape }}</strong>{% if a.default %} <em>&#91;default: {{ a.default | escape }}&#93;</em>{% endif %}{% if a.choices and a.choices != empty %} <em>&#91;choices: {{ a.choices | join: ', ' | escape }}&#93;</em>{% endif %}{% if arg_desc and arg_desc != '' %} <em>&#8212; {{ arg_desc | escape }}</em>{% endif %}</li>
-                        {% endunless %}
+                        <li><strong>{{ a.name | escape }}</strong>{% if a.default %} <em>&#91;default: {{ a.default | escape }}&#93;</em>{% endif %}{% if a.choices and a.choices != empty %} <em>&#91;choices: {{ a.choices | join: ', ' | escape }}&#93;</em>{% endif %}{% if a.description and a.description != '' %} <em>&#8212; {{ a.description | escape }}</em>{% endif %}</li>
                       {% endfor %}
                     </ul>
                   </li>
@@ -323,19 +319,17 @@ Assumes distro and package are defined
                     <small class="text-muted">Nodes:</small>
                     <ul>
                       {% for n in f.nodes %}
-                        {% assign node_pkg = n.package | default: n.pkg %}
-                        {% assign node_exe = n.executable | default: n.exec | default: n.type %}
                         <li>
-                          {% if node_pkg and node_exe %}
-                            <code>{{ node_pkg | escape }}/{{ node_exe | escape }}</code>
-                          {% elsif node_pkg and n.plugin %}
-                            <code>{{ node_pkg | escape }}</code> (<code>{{ n.plugin | escape }}</code>)
+                          {% if n.package and n.executable %}
+                            <code>{{ n.package | escape }}/{{ n.executable | escape }}</code>
+                          {% elsif n.package and n.plugin %}
+                            <code>{{ n.package | escape }}</code> (<code>{{ n.plugin | escape }}</code>)
                           {% elsif n.plugin %}
                             <code>{{ n.plugin | escape }}</code>
-                          {% elsif node_exe %}
-                            <code>{{ node_exe | escape }}</code>
-                          {% elsif node_pkg %}
-                            <code>{{ node_pkg | escape }}</code>
+                          {% elsif n.executable %}
+                            <code>{{ n.executable | escape }}</code>
+                          {% elsif n.package %}
+                            <code>{{ n.package | escape }}</code>
                           {% endif %}
                           {% if n.name %}
                             <span class="text-muted">({{ n.name | escape }})</span>
@@ -351,7 +345,7 @@ Assumes distro and package are defined
                     <small class="text-muted">Includes:</small>
                     <ul>
                       {% for inc in f.includes %}
-                        <li><code>{% if inc.file %}{{ inc.file | escape }}{% else %}{{ inc | escape }}{% endif %}</code></li>
+                        <li><code>{{ inc | escape }}</code></li>
                       {% endfor %}
                     </ul>
                   </li>

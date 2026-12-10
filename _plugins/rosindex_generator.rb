@@ -359,9 +359,7 @@ class Indexer < Jekyll::Generator
         truncation: pkg_cache['changelog_truncation'])
 
       # Extract cached launch, msg, srv, action, and plugin assets
-      launch_errors = []
-      launch_data = extract_launch_data(pkg_cache['launch_files'], pkg_cache['launch_summaries'], launch_errors)
-      @errors[repo.name].concat(launch_errors) unless launch_errors.empty?
+      launch_data = extract_launch_data(pkg_cache['launch_files'], pkg_cache['launch_summaries'])
       msg_files = (pkg_cache['msg_files'] || []).map(&:to_s)
       srv_files = (pkg_cache['srv_files'] || []).map(&:to_s)
       action_files = (pkg_cache['action_files'] || []).map(&:to_s)
