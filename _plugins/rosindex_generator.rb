@@ -511,7 +511,6 @@ class Indexer < Jekyll::Generator
     end
 
     found_distros = []
-    ignored_distros = []
     missing_distros = []
     pkg_names = Set.new
 
@@ -519,14 +518,9 @@ class Indexer < Jekyll::Generator
     repo.snapshots.each do |distro, snapshot|
       version = snapshot.version
       if version
-        if snapshot.cached_data && snapshot.cached_data['ignored']
-          ignored_distros << distro
-          snapshot.version = nil
-        else
-          found_distros << distro
-          index_cached_version(site, repo, distro, snapshot)
-          pkg_names.merge(snapshot.packages.keys)
-        end
+        found_distros << distro
+        index_cached_version(site, repo, distro, snapshot)
+        pkg_names.merge(snapshot.packages.keys)
       else
         missing_distros << distro
       end
@@ -534,7 +528,6 @@ class Indexer < Jekyll::Generator
 
     summary_parts = [
       "found=[#{found_distros.join(', ')}]",
-      "ignored=#{ignored_distros.empty? ? 0 : "[#{ignored_distros.join(', ')}]"}",
       "missing=#{missing_distros.empty? ? 0 : "[#{missing_distros.join(', ')}]"}",
       "packages=#{pkg_names.size}"
     ]
@@ -734,7 +727,6 @@ class Indexer < Jekyll::Generator
           'stars' => repo_item['stars'],
           'description' => repo_item['description'],
           'tags' => repo_item['tags'] || [],
-          'ignored' => repo_item['ignored'] || false,
           'packages' => repo_item['packages'] || {}
         }
 

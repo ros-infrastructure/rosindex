@@ -344,22 +344,16 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
     stars = None
     description = None
     tags = None
-    ignored = False
 
     if repo_cache is not None:
         raw_commit_time = (
             repo_cache.last_commit_time()
-            or repo_cache.get_metadata('pushed_at')
             or repo_cache.get_metadata('last_update_time')
         )
         last_commit_time = _format_commit_date(raw_commit_time)
         stars = repo_cache.stars()
         description = repo_cache.description()
         tags = repo_cache.tags()
-        ignored = bool(
-            repo_cache.get_metadata('ignored')
-            or repo_cache.get_metadata('rosindex_ignore')
-        )
 
     return {
         'repo_cache': repo_cache,
@@ -374,7 +368,6 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
         'stars': stars,
         'description': description,
         'tags': tags,
-        'ignored': ignored,
     }
 
 
@@ -556,7 +549,6 @@ def discover_repos(
                     'stars': extracted['stars'],
                     'description': extracted['description'],
                     'tags': extracted['tags'],
-                    'ignored': extracted['ignored'],
                     'packages': extracted['packages'],
                 })
             except IndexException as e:
