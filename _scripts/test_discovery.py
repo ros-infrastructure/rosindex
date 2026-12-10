@@ -494,7 +494,7 @@ class TestDiscoveryFormat3Gzip(unittest.TestCase):
             '_readme_filename': 'README.rst',
         })
         content, filename, trunc = discovery._extract_doc_from_repo_metadata(
-            explicit_cache, 'readme', discovery.README_CANDIDATES
+            explicit_cache, 'readme', discovery.README_CANDIDATES[0]
         )
         self.assertEqual(content, 'Title\n=====\nNo directives.')
         self.assertEqual(filename, 'README.rst')
@@ -506,7 +506,7 @@ class TestDiscoveryFormat3Gzip(unittest.TestCase):
             '_readme': '.. note::\n   RST directive without filename metadata.',
         })
         _, filename, _ = discovery._extract_doc_from_repo_metadata(
-            default_cache, 'readme', discovery.README_CANDIDATES
+            default_cache, 'readme', discovery.README_CANDIDATES[0]
         )
         self.assertEqual(filename, 'README.md')
 

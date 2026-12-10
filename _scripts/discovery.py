@@ -116,7 +116,7 @@ def _get_repo_doc_filename(repo_cache, meta_key):
     return None
 
 
-def _extract_doc_from_mapping(mapping, candidates, fallback_key=None, truncation_getter=None):
+def _extract_doc_from_mapping(mapping, candidates, truncation_getter=None):
     if not isinstance(mapping, dict):
         return None, None, None
 
@@ -131,47 +131,19 @@ def _extract_doc_from_mapping(mapping, candidates, fallback_key=None, truncation
         content = mapping.get(filename)
         if _is_valid_doc(content):
             return content, filename, _lookup_truncation(filename)
-    if fallback_key:
-        val = mapping.get(fallback_key)
-        trunc = _lookup_truncation(fallback_key)
-        explicit_filename = mapping.get(f'{fallback_key}_filename')
-        if isinstance(explicit_filename, str):
-            explicit_filename = explicit_filename.strip() or None
-        else:
-            explicit_filename = None
-        if isinstance(val, dict):
-            content = val.get('content')
-            filename = val.get('filename') or explicit_filename or candidates[0]
-            if _is_valid_doc(content):
-                return content, filename, trunc
-        elif _is_valid_doc(val):
-            filename = explicit_filename or candidates[0]
-            return val, filename, trunc
     return None, None, None
 
 
-def _extract_doc_from_repo_metadata(repo_cache, meta_key, candidates):
+def _extract_doc_from_repo_metadata(repo_cache, meta_key, default_filename):
     if repo_cache is None:
         return None, None, None
-    get_meta_trunc = getattr(repo_cache, 'get_metadata_truncation', None)
     val = repo_cache.get_metadata(meta_key)
-    explicit_filename = _get_repo_doc_filename(repo_cache, meta_key)
-    if isinstance(val, dict):
-        content = val.get('content')
-        filename = val.get('filename') or explicit_filename or candidates[0]
-        if _is_valid_doc(content):
-            trunc = _normalize_truncation(get_meta_trunc(meta_key)) if callable(get_meta_trunc) else None
-            return content, filename, trunc
-    elif _is_valid_doc(val):
-        filename = explicit_filename or candidates[0]
-        trunc = _normalize_truncation(get_meta_trunc(meta_key)) if callable(get_meta_trunc) else None
-        return val, filename, trunc
-    for filename in candidates:
-        content = repo_cache.get_metadata(filename)
-        if _is_valid_doc(content):
-            trunc = _normalize_truncation(get_meta_trunc(filename)) if callable(get_meta_trunc) else None
-            return content, filename, trunc
-    return None, None, None
+    if not _is_valid_doc(val):
+        return None, None, None
+    filename = _get_repo_doc_filename(repo_cache, meta_key) or default_filename
+    get_meta_trunc = getattr(repo_cache, 'get_metadata_truncation', None)
+    trunc = _normalize_truncation(get_meta_trunc(meta_key)) if callable(get_meta_trunc) else None
+    return val, filename, trunc
 
 
 def _get_dict_field(pkg_data, rel_res, key):
@@ -219,28 +191,24 @@ def _extract_package_entry(
     readme, readme_filename, readme_truncation = _extract_doc_from_mapping(
         pkg_data,
         README_CANDIDATES,
-        fallback_key='readme',
         truncation_getter=source_trunc_getter,
     )
     if readme is None:
         readme, readme_filename, readme_truncation = _extract_doc_from_mapping(
             rel_res,
             README_CANDIDATES,
-            fallback_key='readme',
             truncation_getter=release_trunc_getter,
         )
 
     changelog, changelog_filename, changelog_truncation = _extract_doc_from_mapping(
         pkg_data,
         CHANGELOG_CANDIDATES,
-        fallback_key='changelog',
         truncation_getter=source_trunc_getter,
     )
     if changelog is None:
         changelog, changelog_filename, changelog_truncation = _extract_doc_from_mapping(
             rel_res,
             CHANGELOG_CANDIDATES,
-            fallback_key='changelog',
             truncation_getter=release_trunc_getter,
         )
 
@@ -260,9 +228,7 @@ def _extract_package_entry(
     if action_files is None:
         action_files = rel_res.get('action_files') or []
 
-    extra_readmes = pkg_data.get('readmes') or rel_res.get('readmes')
-
-    entry = {
+    return {
         'name': pkg_name,
         'package_path': package_path,
         'package.xml': package_xml,
@@ -282,9 +248,6 @@ def _extract_package_entry(
         'plugin_definitions': _get_dict_field(pkg_data, rel_res, 'plugin_definitions'),
         'launch_summaries': _get_dict_field(pkg_data, rel_res, 'launch_summaries'),
     }
-    if extra_readmes:
-        entry['readmes'] = extra_readmes
-    return entry
 
 
 def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
@@ -345,13 +308,12 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
     )
 
     repo_readme, repo_readme_filename, repo_readme_truncation = _extract_doc_from_repo_metadata(
-        repo_cache, 'readme', README_CANDIDATES
+        repo_cache, 'readme', README_CANDIDATES[0]
     )
     if repo_readme is None and root_pkg_data is not None:
         repo_readme, repo_readme_filename, repo_readme_truncation = _extract_doc_from_mapping(
             root_pkg_data,
             README_CANDIDATES,
-            fallback_key='readme',
             truncation_getter=root_trunc_getter,
         )
     if repo_readme is None and len(packages) == 1:
@@ -369,13 +331,12 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
                 pkg_entry['readme_truncation'] = repo_readme_truncation
 
     repo_contributing, repo_contributing_filename, repo_contributing_truncation = _extract_doc_from_repo_metadata(
-        repo_cache, 'contributing', CONTRIBUTING_CANDIDATES
+        repo_cache, 'contributing', CONTRIBUTING_CANDIDATES[0]
     )
     if repo_contributing is None and root_pkg_data is not None:
         repo_contributing, repo_contributing_filename, repo_contributing_truncation = _extract_doc_from_mapping(
             root_pkg_data,
             CONTRIBUTING_CANDIDATES,
-            fallback_key='contributing',
             truncation_getter=root_trunc_getter,
         )
 
