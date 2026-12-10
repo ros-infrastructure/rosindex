@@ -43,7 +43,7 @@ class IndexException(Exception):
 
 
 def _resolve_version(version, repo_cache=None):
-    if version is not None and str(version) not in ('HEAD', 'REMOTE_HEAD'):
+    if version is not None and str(version) != 'HEAD':
         return str(version)
     if repo_cache is not None and repo_cache.ref():
         return str(repo_cache.ref())
