@@ -224,63 +224,45 @@ class Indexer < Jekyll::Generator
   end
 
 
-  def extract_package(site, distro, repo, snapshot, pkg_cache, pkg_type, manifest_xml)
+  def extract_package(site, distro, repo, snapshot, pkg_cache, manifest_xml)
 
     data = snapshot.data
     pkg_cache ||= {}
 
     begin
-      # switch basic info based on build type
-      if pkg_type == 'catkin'
-        # read the package manifest
-        manifest_doc = REXML::Document.new(manifest_xml)
-        package_name = REXML::XPath.first(manifest_doc, "/package/name/text()").to_s.strip
-        version = REXML::XPath.first(manifest_doc, "/package/version/text()").to_s.strip
+      # read the package manifest
+      manifest_doc = REXML::Document.new(manifest_xml)
+      package_name = REXML::XPath.first(manifest_doc, "/package/name/text()").to_s.strip
+      version = REXML::XPath.first(manifest_doc, "/package/version/text()").to_s.strip
 
-        # if a build type (e.g. ament_python for ROS 2) has been declared explicitly, use that as the package type
-        build_type = REXML::XPath.first(manifest_doc, "/package/export/build_type/text()").to_s.strip
-        unless build_type.length == 0
-          pkg_type = build_type
+      # if a build type (e.g. ament_python for ROS 2) has been declared explicitly, use that as the package type
+      build_type = REXML::XPath.first(manifest_doc, "/package/export/build_type/text()").to_s.strip
+      pkg_type = build_type.empty? ? 'catkin' : build_type
+
+      # get dependencies
+      deps = REXML::XPath.each(
+        manifest_doc,
+        "/package/build_depend/text() | " +
+        "/package/build_export_depend/text() | " +
+        "/package/buildtool_depend/text() | " +
+        "/package/buildtool_export_depend/text() | " +
+        "/package/exec_depend/text() | " +
+        "/package/doc_depend/text() | " +
+        "/package/run_depend/text() | " +
+        "/package/test_depend/text() | " +
+        "package/depend/text()"
+      ).map { |a| a.to_s.strip }.uniq
+
+      # determine which deps are packages or system deps
+      pkg_deps = {}
+      system_deps = {}
+
+      deps.each do |dep_name|
+        if @rosdeps.key?(dep_name)
+          system_deps[dep_name] = nil
+        else
+          pkg_deps[dep_name] = nil
         end
-
-        # get dependencies
-        deps = REXML::XPath.each(
-          manifest_doc,
-          "/package/build_depend/text() | " +
-          "/package/build_export_depend/text() | " +
-          "/package/buildtool_depend/text() | " +
-          "/package/buildtool_export_depend/text() | " +
-          "/package/exec_depend/text() | " +
-          "/package/doc_depend/text() | " +
-          "/package/run_depend/text() | " +
-          "/package/test_depend/text() | " +
-          "package/depend/text()"
-        ).map { |a| a.to_s.strip }.uniq
-
-        # determine which deps are packages or system deps
-        pkg_deps = {}
-        system_deps = {}
-
-        deps.each do |dep_name|
-          if @rosdeps.key?(dep_name)
-            system_deps[dep_name] = nil
-          else
-            pkg_deps[dep_name] = nil
-          end
-        end
-
-      elsif pkg_type == 'rosbuild'
-        package_name = (pkg_cache['name'] || File.basename(pkg_cache['package_path'].to_s)).strip
-        version = (pkg_cache['version'] || "UNKNOWN").to_s.strip
-
-        # read the package manifest
-        manifest_doc = REXML::Document.new(manifest_xml)
-
-        # get dependencies
-        pkg_deps = Hash[*REXML::XPath.each(manifest_doc, "/package/depend/@package").map { |a| a.to_s.strip }.uniq.collect {|d| [d, nil]}.flatten]
-        system_deps = Hash[*REXML::XPath.each(manifest_doc, "/package/rosdep/@name").map { |a| a.to_s.strip }.uniq.collect {|d| [d, nil]}.flatten]
-      else
-        return nil
       end
 
       package_relpath = (pkg_cache['package_path'] || '').to_s.strip
@@ -312,44 +294,21 @@ class Indexer < Jekyll::Generator
         browse_uri = File.join(data['browse_uri'], package_relpath)
       end
 
-      # Render cached readmes for this package
-      readmes = Array.new
-      cached_readme_entries = []
-
-      if pkg_cache['readmes'].is_a?(Hash)
-        pkg_cache['readmes'].each do |relpath, content|
-          cached_readme_entries << [relpath.to_s, content]
-        end
-      elsif pkg_cache['readmes'].is_a?(Array)
-        pkg_cache['readmes'].each do |entry|
-          if entry.is_a?(Hash)
-            cached_readme_entries << [(entry['relpath'] || entry['filename'] || 'README.md').to_s, entry['content'] || entry['readme']]
-          end
-        end
-      end
-
+      # Render cached readme for this package
+      readmes = []
       if pkg_cache['readme']
-        readme_filename = (pkg_cache['readme_filename'] || 'README.md').to_s
-        unless cached_readme_entries.any? { |relpath, _| relpath == readme_filename }
-          cached_readme_entries << [readme_filename, pkg_cache['readme']]
-        end
-      end
-
-      primary_readme_filename = (pkg_cache['readme_filename'] || 'README.md').to_s
-      cached_readme_entries.each do |readme_relpath, readme_content|
-        trunc = (readme_relpath == primary_readme_filename) ? pkg_cache['readme_truncation'] : nil
+        readme_relpath = (pkg_cache['readme_filename'] || 'README.md').to_s
         tmp_readme_rendered, tmp_readme = render_cached_doc(
-          site, readme_content, readme_relpath, raw_uri, browse_uri, truncation: trunc)
-        readme = {
-          'browse_uri' => File.join(browse_uri, readme_relpath),
-          'readme' => tmp_readme,
-          'readme_rendered' => tmp_readme_rendered,
-          'relpath' => (package_relpath == '.' ? readme_relpath : File.join(package_relpath, readme_relpath))
-        }
-        readmes.push(readme)
-      end
-      readmes.reject! do |x|
-        x['readme'].nil? || x['readme_rendered'].nil?
+          site, pkg_cache['readme'], readme_relpath, raw_uri, browse_uri,
+          truncation: pkg_cache['readme_truncation'])
+        if !tmp_readme.nil? && !tmp_readme_rendered.nil?
+          readmes.push({
+            'browse_uri' => File.join(browse_uri, readme_relpath),
+            'readme' => tmp_readme,
+            'readme_rendered' => tmp_readme_rendered,
+            'relpath' => (package_relpath == '.' ? readme_relpath : File.join(package_relpath, readme_relpath))
+          })
+        end
       end
 
       # Render cached changelog for this package
@@ -464,7 +423,7 @@ class Indexer < Jekyll::Generator
       cached_packages.each do |pkg_name, pkg_cache|
         manifest_xml = pkg_cache['package.xml']
         next if manifest_xml.nil? || manifest_xml.empty?
-        package_info = extract_package(site, distro, repo, snapshot, pkg_cache, 'catkin', manifest_xml)
+        package_info = extract_package(site, distro, repo, snapshot, pkg_cache, manifest_xml)
         unless package_info.nil?
           packages[package_info['name']] = package_info
           dputs " -- added package " << package_info['name']
@@ -472,7 +431,7 @@ class Indexer < Jekyll::Generator
       end
     elsif !repo.release_manifests[distro].nil?
       pkg_cache = {'package_path' => '', 'package.xml' => repo.release_manifests[distro]}
-      package_info = extract_package(site, distro, repo, snapshot, pkg_cache, 'catkin', repo.release_manifests[distro])
+      package_info = extract_package(site, distro, repo, snapshot, pkg_cache, repo.release_manifests[distro])
       unless package_info.nil?
         packages[package_info['name']] = package_info
       end
