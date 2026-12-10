@@ -97,13 +97,7 @@ def _looks_like_rst(content):
     )
 
 
-def _get_truncation(mapping, key):
-    if not isinstance(mapping, dict) or not key:
-        return None
-    trunc_map = mapping.get('_truncation')
-    if not isinstance(trunc_map, dict):
-        return None
-    entry = trunc_map.get(str(key))
+def _normalize_truncation(entry):
     if not isinstance(entry, dict) or 'kept_lines' not in entry or 'total_lines' not in entry:
         return None
     return {
@@ -112,23 +106,59 @@ def _get_truncation(mapping, key):
     }
 
 
-def _extract_doc_from_mapping(mapping, candidates, fallback_key=None):
+def _get_truncation(mapping, key):
+    if not isinstance(mapping, dict) or not key:
+        return None
+    trunc_map = mapping.get('truncation')
+    if not isinstance(trunc_map, dict):
+        return None
+    return _normalize_truncation(trunc_map.get(str(key)))
+
+
+def _get_repo_doc_filename(repo_cache, meta_key):
+    accessor = getattr(repo_cache, f'{meta_key}_filename', None)
+    if callable(accessor):
+        filename = accessor()
+        if isinstance(filename, str) and filename.strip():
+            return filename.strip()
+    filename = repo_cache.get_metadata(f'{meta_key}_filename')
+    if isinstance(filename, str) and filename.strip():
+        return filename.strip()
+    return None
+
+
+def _extract_doc_from_mapping(mapping, candidates, fallback_key=None, truncation_getter=None):
     if not isinstance(mapping, dict):
         return None, None, None
+
+    def _lookup_truncation(key):
+        if callable(truncation_getter):
+            trunc = _normalize_truncation(truncation_getter(key))
+            if trunc is not None:
+                return trunc
+        return _get_truncation(mapping, key)
+
     for filename in candidates:
         content = mapping.get(filename)
         if _is_valid_doc(content):
-            return content, filename, _get_truncation(mapping, filename)
+            return content, filename, _lookup_truncation(filename)
     if fallback_key:
         val = mapping.get(fallback_key)
-        trunc = _get_truncation(mapping, fallback_key)
+        trunc = _lookup_truncation(fallback_key)
+        explicit_filename = mapping.get(f'{fallback_key}_filename')
+        if isinstance(explicit_filename, str):
+            explicit_filename = explicit_filename.strip() or None
+        else:
+            explicit_filename = None
         if isinstance(val, dict):
             content = val.get('content')
-            filename = val.get('filename') or candidates[0]
+            filename = val.get('filename') or explicit_filename or candidates[0]
             if _is_valid_doc(content):
                 return content, filename, trunc
         elif _is_valid_doc(val):
-            filename = candidates[1] if len(candidates) > 1 and _looks_like_rst(val) else candidates[0]
+            filename = explicit_filename
+            if not filename:
+                filename = candidates[1] if len(candidates) > 1 and _looks_like_rst(val) else candidates[0]
             return val, filename, trunc
     return None, None, None
 
@@ -138,30 +168,33 @@ def _extract_doc_from_repo_metadata(repo_cache, meta_key, candidates, root_pkg_d
         return None, None, None
     get_meta_trunc = getattr(repo_cache, 'get_metadata_truncation', None)
     val = repo_cache.get_metadata(meta_key)
+    explicit_filename = _get_repo_doc_filename(repo_cache, meta_key)
     if isinstance(val, dict):
         content = val.get('content')
-        filename = val.get('filename') or repo_cache.get_metadata(f'{meta_key}_filename') or candidates[0]
+        filename = val.get('filename') or explicit_filename or candidates[0]
         if _is_valid_doc(content):
-            trunc = get_meta_trunc(meta_key) if callable(get_meta_trunc) else None
+            trunc = _normalize_truncation(get_meta_trunc(meta_key)) if callable(get_meta_trunc) else None
             return content, filename, trunc
     elif _is_valid_doc(val):
-        filename = repo_cache.get_metadata(f'{meta_key}_filename')
+        filename = explicit_filename
         if not filename:
             if meta_key == 'readme' and isinstance(root_pkg_data, dict):
                 if _is_valid_doc(root_pkg_data.get('README.md')):
                     filename = candidates[0]
-                else:
+                elif 'README.md' in root_pkg_data or _looks_like_rst(val):
                     filename = candidates[1] if len(candidates) > 1 else candidates[0]
+                else:
+                    filename = candidates[0]
             elif _looks_like_rst(val):
                 filename = candidates[1] if len(candidates) > 1 else candidates[0]
             else:
                 filename = candidates[0]
-        trunc = get_meta_trunc(meta_key) if callable(get_meta_trunc) else None
+        trunc = _normalize_truncation(get_meta_trunc(meta_key)) if callable(get_meta_trunc) else None
         return val, filename, trunc
     for filename in candidates:
         content = repo_cache.get_metadata(filename)
         if _is_valid_doc(content):
-            trunc = get_meta_trunc(filename) if callable(get_meta_trunc) else None
+            trunc = _normalize_truncation(get_meta_trunc(filename)) if callable(get_meta_trunc) else None
             return content, filename, trunc
     return None, None, None
 
@@ -176,7 +209,14 @@ def _get_dict_field(pkg_data, rel_res, key):
     return {}
 
 
-def _extract_package_entry(pkg_name, pkg_data, rel_res=None, release_version=None):
+def _extract_package_entry(
+    pkg_name,
+    pkg_data,
+    rel_res=None,
+    release_version=None,
+    repo_cache=None,
+    dist=None,
+):
     rel_res = rel_res if isinstance(rel_res, dict) else {}
     pkg_data = pkg_data if isinstance(pkg_data, dict) else {}
 
@@ -190,20 +230,43 @@ def _extract_package_entry(pkg_name, pkg_data, rel_res=None, release_version=Non
     if package_path is None:
         package_path = ''
 
+    get_res_trunc = getattr(repo_cache, 'get_resource_truncation', None) if repo_cache is not None else None
+    source_trunc_getter = (
+        (lambda key: get_res_trunc(pkg_name, key)) if callable(get_res_trunc) else None
+    )
+    get_rel_res = getattr(dist, 'get_release_resource', None) if dist is not None else None
+    release_trunc_getter = (
+        (lambda key: get_rel_res(pkg_name, key, include_truncation=True)[1])
+        if callable(get_rel_res)
+        else None
+    )
+
     readme, readme_filename, readme_truncation = _extract_doc_from_mapping(
-        pkg_data, README_CANDIDATES, fallback_key='readme'
+        pkg_data,
+        README_CANDIDATES,
+        fallback_key='readme',
+        truncation_getter=source_trunc_getter,
     )
     if readme is None:
         readme, readme_filename, readme_truncation = _extract_doc_from_mapping(
-            rel_res, README_CANDIDATES, fallback_key='readme'
+            rel_res,
+            README_CANDIDATES,
+            fallback_key='readme',
+            truncation_getter=release_trunc_getter,
         )
 
     changelog, changelog_filename, changelog_truncation = _extract_doc_from_mapping(
-        pkg_data, CHANGELOG_CANDIDATES, fallback_key='changelog'
+        pkg_data,
+        CHANGELOG_CANDIDATES,
+        fallback_key='changelog',
+        truncation_getter=source_trunc_getter,
     )
     if changelog is None:
         changelog, changelog_filename, changelog_truncation = _extract_doc_from_mapping(
-            rel_res, CHANGELOG_CANDIDATES, fallback_key='changelog'
+            rel_res,
+            CHANGELOG_CANDIDATES,
+            fallback_key='changelog',
+            truncation_getter=release_trunc_getter,
         )
 
     launch_files = pkg_data.get('launch_files')
@@ -250,7 +313,9 @@ def _extract_package_entry(pkg_name, pkg_data, rel_res=None, release_version=Non
 
 
 def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
-    repo_cache = cache.source_repo_resources.get(repo_name) or dist.get_source_repo_resources(repo_name)
+    repo_cache = cache.source_repo_resources.get(repo_name)
+    if repo_cache is None:
+        repo_cache = dist.get_source_repo_resources(repo_name)
     release_repo = repo.release_repository
     release_version = (
         str(release_repo.version).split('-')[0]
@@ -260,15 +325,22 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
 
     packages = {}
     root_pkg_data = None
+    root_pkg_name = None
 
     if repo_cache is not None:
         for pkg_name in sorted(repo_cache.keys()):
             pkg_data = repo_cache[pkg_name]
             if isinstance(pkg_data, dict) and pkg_data.get('package_path', '') in ('', '.'):
                 root_pkg_data = pkg_data
+                root_pkg_name = pkg_name
             rel_res = cache.release_resources.get(pkg_name)
             entry = _extract_package_entry(
-                pkg_name, pkg_data, rel_res=rel_res, release_version=release_version
+                pkg_name,
+                pkg_data,
+                rel_res=rel_res,
+                release_version=release_version,
+                repo_cache=repo_cache,
+                dist=dist,
             )
             if entry is not None:
                 packages[pkg_name] = entry
@@ -285,16 +357,27 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
                 {'package_path': default_path},
                 rel_res=rel_res,
                 release_version=release_version,
+                dist=dist,
             )
             if entry is not None:
                 packages[pkg_name] = entry
+
+    get_res_trunc = getattr(repo_cache, 'get_resource_truncation', None) if repo_cache is not None else None
+    root_trunc_getter = (
+        (lambda key: get_res_trunc(root_pkg_name, key))
+        if root_pkg_name is not None and callable(get_res_trunc)
+        else None
+    )
 
     repo_readme, repo_readme_filename, repo_readme_truncation = _extract_doc_from_repo_metadata(
         repo_cache, 'readme', README_CANDIDATES, root_pkg_data=root_pkg_data
     )
     if repo_readme is None and root_pkg_data is not None:
         repo_readme, repo_readme_filename, repo_readme_truncation = _extract_doc_from_mapping(
-            root_pkg_data, README_CANDIDATES, fallback_key='readme'
+            root_pkg_data,
+            README_CANDIDATES,
+            fallback_key='readme',
+            truncation_getter=root_trunc_getter,
         )
     if repo_readme is None and len(packages) == 1:
         sole_pkg = next(iter(packages.values()))
@@ -315,7 +398,10 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
     )
     if repo_contributing is None and root_pkg_data is not None:
         repo_contributing, repo_contributing_filename, repo_contributing_truncation = _extract_doc_from_mapping(
-            root_pkg_data, CONTRIBUTING_CANDIDATES, fallback_key='contributing'
+            root_pkg_data,
+            CONTRIBUTING_CANDIDATES,
+            fallback_key='contributing',
+            truncation_getter=root_trunc_getter,
         )
 
     last_commit_time = None
@@ -469,8 +555,10 @@ def discover_repos(
 
     for distro in reversed(all_distros):
         repos[distro] = []
-        print(f'processing discovery for rosdistro: {distro}')
         cache = caches_by_distro[distro]
+        generated_at = getattr(cache, 'generated_at', None)
+        gen_suffix = f' (generated_at={generated_at})' if generated_at else ''
+        print(f'processing discovery for rosdistro: {distro}{gen_suffix}')
 
         dist = get_extended_cached_distribution(
             None, distro, cache=cache, allow_lazy_load=False
