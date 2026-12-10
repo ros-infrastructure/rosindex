@@ -484,46 +484,31 @@ class TestDiscoveryFormat3Gzip(unittest.TestCase):
         )
         self.assertIsNone(discovery._get_truncation({'truncation': {}}, 'README.md'))
 
-    def test_doc_filename_fallback_without_explicit_filename(self):
+    def test_doc_filename_uses_explicit_metadata_or_default(self):
         from rosdistro.source_repository_cache import SourceRepositoryCache
 
-        # Without explicit readme_filename and without README.md crawled, Markdown stays README.md
-        md_cache = SourceRepositoryCache({
-            '_ref': 'abc',
-            '_readme': '# Heading\nPlain markdown.',
-            'pkg': {'package_path': '', 'package.xml': _make_package_xml('pkg')},
-        })
-        content, filename, trunc = discovery._extract_doc_from_repo_metadata(
-            md_cache, 'readme', discovery.README_CANDIDATES, root_pkg_data=md_cache['pkg']
-        )
-        self.assertEqual(content, '# Heading\nPlain markdown.')
-        self.assertEqual(filename, 'README.md')
-        self.assertIsNone(trunc)
-
-        # When README.md was checked and explicitly None on root pkg, fallback picks README.rst
-        rst_fallback_cache = SourceRepositoryCache({
-            '_ref': 'abc',
-            '_readme': 'Title\n=====\nNo directives.',
-            'pkg': {'package_path': '', 'package.xml': _make_package_xml('pkg'), 'README.md': None},
-        })
-        _, filename, _ = discovery._extract_doc_from_repo_metadata(
-            rst_fallback_cache,
-            'readme',
-            discovery.README_CANDIDATES,
-            root_pkg_data=rst_fallback_cache['pkg'],
-        )
-        self.assertEqual(filename, 'README.rst')
-
-        # Explicit readme_filename always wins over heuristics
+        # Explicit readme_filename from Format 3 metadata is preserved verbatim
         explicit_cache = SourceRepositoryCache({
             '_ref': 'abc',
-            '_readme': '# Looks like markdown',
+            '_readme': 'Title\n=====\nNo directives.',
             '_readme_filename': 'README.rst',
         })
-        _, filename, _ = discovery._extract_doc_from_repo_metadata(
+        content, filename, trunc = discovery._extract_doc_from_repo_metadata(
             explicit_cache, 'readme', discovery.README_CANDIDATES
         )
+        self.assertEqual(content, 'Title\n=====\nNo directives.')
         self.assertEqual(filename, 'README.rst')
+        self.assertIsNone(trunc)
+
+        # Without explicit readme_filename, defaults cleanly to README.md without heuristics
+        default_cache = SourceRepositoryCache({
+            '_ref': 'abc',
+            '_readme': '.. note::\n   RST directive without filename metadata.',
+        })
+        _, filename, _ = discovery._extract_doc_from_repo_metadata(
+            default_cache, 'readme', discovery.README_CANDIDATES
+        )
+        self.assertEqual(filename, 'README.md')
 
     def test_schema_validation_if_jsonschema_installed(self):
         schema_path = os.path.join(

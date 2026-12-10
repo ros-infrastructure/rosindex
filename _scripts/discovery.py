@@ -86,17 +86,6 @@ def _is_valid_doc(content):
     return isinstance(content, str) and bool(content)
 
 
-def _looks_like_rst(content):
-    if not isinstance(content, str):
-        return False
-    return (
-        content.startswith('.. ')
-        or '\n.. ' in content
-        or '`_' in content
-        or '::\n' in content
-    )
-
-
 def _normalize_truncation(entry):
     if not isinstance(entry, dict) or 'kept_lines' not in entry or 'total_lines' not in entry:
         return None
@@ -156,14 +145,12 @@ def _extract_doc_from_mapping(mapping, candidates, fallback_key=None, truncation
             if _is_valid_doc(content):
                 return content, filename, trunc
         elif _is_valid_doc(val):
-            filename = explicit_filename
-            if not filename:
-                filename = candidates[1] if len(candidates) > 1 and _looks_like_rst(val) else candidates[0]
+            filename = explicit_filename or candidates[0]
             return val, filename, trunc
     return None, None, None
 
 
-def _extract_doc_from_repo_metadata(repo_cache, meta_key, candidates, root_pkg_data=None):
+def _extract_doc_from_repo_metadata(repo_cache, meta_key, candidates):
     if repo_cache is None:
         return None, None, None
     get_meta_trunc = getattr(repo_cache, 'get_metadata_truncation', None)
@@ -176,19 +163,7 @@ def _extract_doc_from_repo_metadata(repo_cache, meta_key, candidates, root_pkg_d
             trunc = _normalize_truncation(get_meta_trunc(meta_key)) if callable(get_meta_trunc) else None
             return content, filename, trunc
     elif _is_valid_doc(val):
-        filename = explicit_filename
-        if not filename:
-            if meta_key == 'readme' and isinstance(root_pkg_data, dict):
-                if _is_valid_doc(root_pkg_data.get('README.md')):
-                    filename = candidates[0]
-                elif 'README.md' in root_pkg_data or _looks_like_rst(val):
-                    filename = candidates[1] if len(candidates) > 1 else candidates[0]
-                else:
-                    filename = candidates[0]
-            elif _looks_like_rst(val):
-                filename = candidates[1] if len(candidates) > 1 else candidates[0]
-            else:
-                filename = candidates[0]
+        filename = explicit_filename or candidates[0]
         trunc = _normalize_truncation(get_meta_trunc(meta_key)) if callable(get_meta_trunc) else None
         return val, filename, trunc
     for filename in candidates:
@@ -370,7 +345,7 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
     )
 
     repo_readme, repo_readme_filename, repo_readme_truncation = _extract_doc_from_repo_metadata(
-        repo_cache, 'readme', README_CANDIDATES, root_pkg_data=root_pkg_data
+        repo_cache, 'readme', README_CANDIDATES
     )
     if repo_readme is None and root_pkg_data is not None:
         repo_readme, repo_readme_filename, repo_readme_truncation = _extract_doc_from_mapping(
@@ -394,7 +369,7 @@ def _extract_repo_packages_and_docs(cache, dist, repo_name, repo):
                 pkg_entry['readme_truncation'] = repo_readme_truncation
 
     repo_contributing, repo_contributing_filename, repo_contributing_truncation = _extract_doc_from_repo_metadata(
-        repo_cache, 'contributing', CONTRIBUTING_CANDIDATES, root_pkg_data=root_pkg_data
+        repo_cache, 'contributing', CONTRIBUTING_CANDIDATES
     )
     if repo_contributing is None and root_pkg_data is not None:
         repo_contributing, repo_contributing_filename, repo_contributing_truncation = _extract_doc_from_mapping(
