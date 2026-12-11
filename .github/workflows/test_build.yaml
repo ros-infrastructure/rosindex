@@ -10,9 +10,9 @@ jobs:
     - name: 'Build Image'
       run: |
         ./docker/build.sh
-    - name: 'Run Devel Build'
+    - name: 'Run Full Build'
       run: |
-        ./docker/run.sh make test-build
+        ./docker/run.sh make build
     - name: Upload document artifacts
       uses: actions/upload-artifact@v4
       id: artifact-upload-step

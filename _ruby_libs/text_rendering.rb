@@ -64,52 +64,68 @@ def render_md(site, readme)
 end
 
 
-def get_md_rst_txt(site, path, glob, raw_uri, browse_uri)
-
-  file_md = nil
-  file_name = nil
-
-  file_files = Dir.glob(File.join(path,glob), File::FNM_CASEFOLD)
-  file_files.each do |file_path|
-    file_name = File.basename(file_path)
-    case File.extname(file_path)
-    when '.md'
-      file_md = IO.read(file_path, :encoding=>'utf-8')
-    when '.rst'
-      file_rst = IO.read(file_path, :encoding=>'utf-8')
-      file_md = rst_to_md(file_rst)
-    when ''
-      if not File.directory?(file_path)
-        file_txt = IO.read(file_path, :encoding=>'utf-8')
-        file_md = "```\n" + file_txt + "\n```"
-      else
-        next
-      end
-    else
-      file_txt = IO.read(file_path, :encoding=>'utf-8')
-      file_md = "```\n" + file_txt + "\n```"
-    end
-    break
+def render_cached_doc(site, content, file_name, raw_uri, browse_uri, truncation: nil)
+  if content.nil? || content.to_s.empty?
+    return nil, nil
   end
 
-  if file_md
-    max_lines = 0
-    if site.config['max_embedded_content_lines']
-      max_lines = site.config['max_embedded_content_lines']
+  file_name = (file_name || 'README.md').to_s
+  raw_text = content.to_s.dup.force_encoding(Encoding::UTF_8)
+  max_lines = site.config['max_embedded_content_lines'] ? site.config['max_embedded_content_lines'].to_i : 0
+  is_plain_text = false
+  locally_truncated = false
+
+  case File.extname(file_name).downcase
+  when '.md', '.markdown'
+    file_md = raw_text
+  when '.rst'
+    file_md = rst_to_md(raw_text)
+  else
+    is_plain_text = true
+    raw_lines = raw_text.lines
+    if max_lines > 0 && raw_lines.size > max_lines
+      file_md = "```\n" + raw_lines.take(max_lines).join.chomp + "\n```"
+      locally_truncated = true
+    else
+      file_md = "```\n" + raw_text.chomp + "\n```"
     end
-    # If file is longer than max_embedded_content_lines truncate it
+  end
+
+  unless is_plain_text
     lines = file_md.lines
     if max_lines > 0 && lines.size > max_lines
       file_md = lines.take(max_lines).join
-      file_md += "\nFile truncated at #{max_lines} lines [see the full file](#{browse_uri + '/' + file_name})"
+      locally_truncated = true
     end
-    # read in the file and fix links
-    file_html = render_md(site, file_md)
-    file_html = '<div class="rendered-markdown">'+file_html+"</div>"
-    file_rendered = fix_local_links(file_html, raw_uri, browse_uri)
-  else
-    file_rendered = nil
   end
+
+  kept_lines = nil
+  total_lines = nil
+  if truncation.is_a?(Hash) && !truncation['kept_lines'].nil? && !truncation['total_lines'].nil?
+    k = truncation['kept_lines'].to_i
+    t = truncation['total_lines'].to_i
+    if t > k
+      kept_lines = k
+      total_lines = t
+    end
+  end
+
+  full_file_url = browse_uri.to_s.chomp('/') + '/' + file_name.sub(/\A\/+/, '')
+
+  if locally_truncated
+    file_md += "\n" unless file_md.end_with?("\n")
+    if total_lines && total_lines > max_lines
+      file_md += "\nFile truncated at #{max_lines} of #{total_lines} lines ([see the full file](#{full_file_url}))"
+    else
+      file_md += "\nFile truncated at #{max_lines} lines [see the full file](#{full_file_url})"
+    end
+  elsif total_lines
+    file_md += "\n\nFile truncated at #{kept_lines} of #{total_lines} lines ([see the full file](#{full_file_url}))"
+  end
+
+  file_html = render_md(site, file_md)
+  file_html = '<div class="rendered-markdown">' + file_html + "</div>"
+  file_rendered = fix_local_links(file_html, raw_uri, browse_uri)
 
   return file_rendered, file_md
 end

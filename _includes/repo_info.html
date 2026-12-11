@@ -10,6 +10,9 @@
       </td>
       <td>
         <h3><a style="text-decoration:none;" href="{{site.baseurl }}/r/{{repo.name}}/">{{repo.name}}</a> <small>repository</small></h3>
+        {% if repo.snapshots[rendered_distro].data.description and repo.snapshots[rendered_distro].data.description != '' %}
+          <p class="mb-2">{{ repo.snapshots[rendered_distro].data.description | escape }}</p>
+        {% endif %}
         {% for p in repo.snapshots[rendered_distro].packages %}
         <a class="badge text-bg-primary pkg-label" href="{{site.baseurl}}/p/{{p[1].name}}/">{{ p[1].name }}</a>
         {% endfor %}

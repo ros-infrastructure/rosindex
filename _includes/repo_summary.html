@@ -52,6 +52,29 @@
         {% endif %}</span>
       </td>
     </tr>
+    {% if snapshot.data.description and snapshot.data.description != '' %}
+    <tr>
+      <td class="text-end"><b>Description</b></td>
+      <td>{{ snapshot.data.description | escape }}</td>
+    </tr>
+    {% endif %}
+    {% if snapshot.data.stars != nil %}
+    <tr>
+      <td class="text-end"><b>Stars</b></td>
+      <td><span class="badge text-bg-secondary"><span class="bi bi-star-fill"></span> {{snapshot.data.stars}}</span></td>
+    </tr>
+    {% endif %}
+    {% assign n_tags = snapshot.data.tags | size %}
+    {% if n_tags > 0 %}
+    <tr>
+      <td class="text-end"><b>Tags</b></td>
+      <td>
+        {% for tag in snapshot.data.tags %}
+          <span class="badge text-bg-light text-dark border">{{ tag | escape }}</span>
+        {% endfor %}
+      </td>
+    </tr>
+    {% endif %}
     <tr>
       <td class="text-end"><b>Contributing</b></td>
       <td>

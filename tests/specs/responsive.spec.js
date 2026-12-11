@@ -26,7 +26,7 @@ for (const [name, width] of Object.entries(widths)) {
 // Package page content that changes with each upstream release. XPath on the
 // visible labels keeps the masks independent of class names.
 const volatile = (page) => [
-  ...['Version', 'Last Updated'].map((label) =>
+  ...['Version', 'Last Updated', 'Stars'].map((label) =>
     page.locator(`xpath=//td[normalize-space()="${label}"]/following-sibling::td[1]`)),
   ...['Maintainers', 'README', 'CHANGELOG'].map((label) =>
     page.locator(`xpath=//div[normalize-space()="${label}"]/following-sibling::div[1]`)),

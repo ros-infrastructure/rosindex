@@ -10,5 +10,5 @@ github_username:  ros-infrastructure/rosindex
 # keep_files: [cache, .git]
 
 # Sources
-rosdep_path: _remotes/rosdep
-rosdistro_paths: [_remotes/rosdistro]
+rosdistro_index_url: https://raw.githubusercontent.com/tfoote/rosdistro/refs/heads/master/index-v4.yaml
+

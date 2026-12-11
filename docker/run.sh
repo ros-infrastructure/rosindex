@@ -17,7 +17,15 @@ else
   INTERACTIVE=''
 fi
 
+DOCKER_ENV_ARGS=()
+for var in ROSDISTRO_INDEX_URL ROSDISTRO_HTTP_TIMEOUT; do
+  if [ -n "${!var}" ]; then
+    DOCKER_ENV_ARGS+=(-e "$var")
+  fi
+done
+
 docker run \
   -w /home/`whoami`/rosindex \
   -v $SCRIPT_DIR/..:/home/`whoami`/rosindex:rw \
+  "${DOCKER_ENV_ARGS[@]}" \
   --net=host $INTERACTIVE rosindex/rosindex $COMMAND
