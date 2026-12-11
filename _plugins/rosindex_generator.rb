@@ -1063,9 +1063,10 @@ class Indexer < Jekyll::Generator
       # indexed_fields = ['name', 'platforms', 'dependants', 'description', 'aliases']
       indexed_fields = ['name', 'description', 'dependants', 'aliases', 'platforms']
       deps_shards = 1
-      slice_length = system_deps_index.length / deps_shards || 1
+      slice_length = [system_deps_index.length / deps_shards, 1].max
       slices = {}
-      system_deps_index.each_slice(slice_length).with_index.map { |item, i| slices[i.to_s] = item }
+      system_deps_index.each_slice(slice_length).with_index { |item, i| slices[i.to_s] = item }
+      slices['0'] = [] if slices.empty?
       site.static_files.push(*precompile_lunr_index(
         site, slices, reference_field, indexed_fields,
         "search/deps/", slices.keys
