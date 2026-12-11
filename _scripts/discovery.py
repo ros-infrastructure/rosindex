@@ -460,6 +460,21 @@ def _extract_rosdeps(loaded_by_distro, config):
     return rosdeps_out
 
 
+def _format_crawl_failure(distro, label, fail_entry):
+    failure_kind = 'permanent' if fail_entry.get('permanent') else 'transient'
+    msg_parts = [f'[{distro}] {label} {failure_kind} failure']
+    if fail_entry.get('error'):
+        msg_parts.append(str(fail_entry['error']))
+    details = []
+    for key in ('url', 'version', 'failed_at'):
+        if fail_entry.get(key):
+            details.append(f"{key}={fail_entry[key]}")
+    msg = ': '.join(msg_parts)
+    if details:
+        msg = f"{msg} ({', '.join(details)})"
+    return msg
+
+
 def discover_repos(
     config, output_path, errors_path, index_url=None, rosdeps_path=None
 ):
@@ -558,22 +573,8 @@ def discover_repos(
         for repo_name, fail_entry in sorted((cache.failed_source_repos or {}).items()):
             if not isinstance(fail_entry, dict):
                 continue
-            failure_kind = 'permanent' if fail_entry.get('permanent') else 'transient'
-            msg_parts = [f'[{distro}] Source repository crawl {failure_kind} failure']
-            if fail_entry.get('error'):
-                msg_parts.append(str(fail_entry['error']))
-            details = []
-            if fail_entry.get('url'):
-                details.append(f"url={fail_entry['url']}")
-            if fail_entry.get('version'):
-                details.append(f"version={fail_entry['version']}")
-            if fail_entry.get('failed_at'):
-                details.append(f"failed_at={fail_entry['failed_at']}")
-            msg = ': '.join(msg_parts)
-            if details:
-                msg = f"{msg} ({', '.join(details)})"
             errors[repo_name].append({
-                'msg': msg,
+                'msg': _format_crawl_failure(distro, 'Source repository crawl', fail_entry),
                 'repo_id': f'{distro}/{repo_name}',
             })
 
