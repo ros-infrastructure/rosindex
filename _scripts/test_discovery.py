@@ -322,6 +322,7 @@ def _build_shape_a_cache(distro_name='rolling', include_rosdep_meta=True):
                         'url': 'https://github.com/ros2-gbp/failed_crawl_repo-release.git',
                         'version': '0.9.1-1',
                         'tags': {'release': 'release/rolling/{package}/{version}'},
+                        'packages': ['failed_crawl_repo', 'failed_crawl_broken_pkg'],
                     },
                     'source': {
                         'type': 'git',
@@ -344,6 +345,16 @@ def _build_shape_a_cache(distro_name='rolling', include_rosdep_meta=True):
                     'failed_at': '2026-12-10T11:30:00Z',
                     'permanent': True,
                     'error': 'HTTP 404 Not Found',
+                },
+                'release_failures': {
+                    'failed_crawl_broken_pkg': {
+                        'url': 'https://github.com/ros2-gbp/failed_crawl_repo-release.git',
+                        'version': '0.9.1-1',
+                        'tag': 'release/rolling/failed_crawl_broken_pkg/0.9.1-1',
+                        'failed_at': '2026-12-10T11:35:00Z',
+                        'permanent': False,
+                        'error': 'Release tag missing on remote',
+                    },
                 },
             },
             'doc_fallback_repo': {
@@ -676,7 +687,7 @@ class TestDiscoveryFormat3Gzip(unittest.TestCase):
             self.assertIn('release_only_repo', rel_only['packages'])
             self.assertNotIn('release_only_repo', loaded_errors)
 
-            # 5. Failed source crawl repo: source_failure surfaced in errors + release pkg kept
+            # 5. Failed source crawl & release package failure surfaced under owning repo
             failed_repo = rolling_by_name['failed_crawl_repo']
             self.assertIn('failed_crawl_repo', failed_repo['packages'])
             self.assertIn('failed_crawl_repo', loaded_errors)
@@ -685,12 +696,30 @@ class TestDiscoveryFormat3Gzip(unittest.TestCase):
                 for e in loaded_errors['failed_crawl_repo']
                 if e['repo_id'] == 'rolling/failed_crawl_repo'
             ]
-            self.assertEqual(len(rolling_fail_msgs), 1)
-            self.assertIn('permanent failure', rolling_fail_msgs[0])
-            self.assertIn('HTTP 404 Not Found', rolling_fail_msgs[0])
-            self.assertIn('url=https://github.com/example/deleted-repo.git', rolling_fail_msgs[0])
-            self.assertIn('version=main', rolling_fail_msgs[0])
-            self.assertIn('failed_at=2026-12-10T11:30:00Z', rolling_fail_msgs[0])
+            self.assertEqual(len(rolling_fail_msgs), 2)
+            source_fail_msg = next(m for m in rolling_fail_msgs if 'Source repository crawl' in m)
+            self.assertIn('permanent failure', source_fail_msg)
+            self.assertIn('HTTP 404 Not Found', source_fail_msg)
+            self.assertIn('url=https://github.com/example/deleted-repo.git', source_fail_msg)
+            self.assertIn('version=main', source_fail_msg)
+            self.assertIn('failed_at=2026-12-10T11:30:00Z', source_fail_msg)
+
+            release_fail_msg = next(
+                m for m in rolling_fail_msgs if 'Release package "failed_crawl_broken_pkg"' in m
+            )
+            self.assertIn('transient failure', release_fail_msg)
+            self.assertIn('Release tag missing on remote', release_fail_msg)
+            self.assertIn(
+                'url=https://github.com/ros2-gbp/failed_crawl_repo-release.git',
+                release_fail_msg,
+            )
+            self.assertIn('version=0.9.1-1', release_fail_msg)
+            self.assertIn(
+                'tag=release/rolling/failed_crawl_broken_pkg/0.9.1-1',
+                release_fail_msg,
+            )
+            self.assertIn('failed_at=2026-12-10T11:35:00Z', release_fail_msg)
+            self.assertNotIn('failed_crawl_broken_pkg', loaded_errors)
 
             # 6. Doc-fallback repo with None version resolves to metadata.ref
             doc_repo = rolling_by_name['doc_fallback_repo']

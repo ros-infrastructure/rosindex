@@ -466,13 +466,23 @@ def _format_crawl_failure(distro, label, fail_entry):
     if fail_entry.get('error'):
         msg_parts.append(str(fail_entry['error']))
     details = []
-    for key in ('url', 'version', 'failed_at'):
+    for key in ('url', 'version', 'tag', 'failed_at'):
         if fail_entry.get(key):
             details.append(f"{key}={fail_entry[key]}")
     msg = ': '.join(msg_parts)
     if details:
         msg = f"{msg} ({', '.join(details)})"
     return msg
+
+
+def _resolve_release_failure_repo(dist, pkg_name):
+    rel_pkg = dist.release_packages.get(pkg_name)
+    if rel_pkg is not None:
+        return rel_pkg.repository_name
+    src_pkg = dist.source_packages.get(pkg_name)
+    if src_pkg is not None:
+        return src_pkg.repository_name
+    return pkg_name
 
 
 def discover_repos(
@@ -575,6 +585,19 @@ def discover_repos(
                 continue
             errors[repo_name].append({
                 'msg': _format_crawl_failure(distro, 'Source repository crawl', fail_entry),
+                'repo_id': f'{distro}/{repo_name}',
+            })
+
+        for pkg_name, fail_entry in sorted(
+            (cache.failed_release_packages or {}).items()
+        ):
+            if not isinstance(fail_entry, dict):
+                continue
+            repo_name = _resolve_release_failure_repo(dist, pkg_name)
+            errors[repo_name].append({
+                'msg': _format_crawl_failure(
+                    distro, f'Release package "{pkg_name}" crawl', fail_entry
+                ),
                 'repo_id': f'{distro}/{repo_name}',
             })
 
